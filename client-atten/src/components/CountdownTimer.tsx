@@ -21,7 +21,6 @@ function calcTimeLeft(targetDate: Date): TimeLeft {
 const pad = (n: number) => String(n).padStart(2, "0");
 
 interface Props {
-  /** ISO string hoặc Date của event.startAt — trước đây hardcode "2026-10-15T18:00:00" */
   targetDate: string | Date;
   compact?: boolean;
 }
@@ -44,42 +43,26 @@ export default function CountdownTimer({ targetDate, compact = false }: Props) {
 
   if (compact) {
     return (
-      <div className="flex items-center gap-1 font-mono text-sm font-semibold text-white">
+      <div className="flex items-center gap-1 font-mono text-sm font-semibold text-[#14211D]">
         <span>{pad(time.days)}d</span>
-        <span className="text-indigo-400">:</span>
+        <span className="text-[#FF5A36]">:</span>
         <span>{pad(time.hours)}h</span>
-        <span className="text-indigo-400">:</span>
+        <span className="text-[#FF5A36]">:</span>
         <span>{pad(time.mins)}m</span>
-        <span className="text-indigo-400">:</span>
-        <span className="text-amber-400">{pad(time.secs)}s</span>
+        <span className="text-[#FF5A36]">:</span>
+        <span className="text-[#16A34A]">{pad(time.secs)}s</span>
       </div>
     );
   }
 
   return (
-    <div className="flex items-end gap-2">
-      {units.map(([key, label], i) => (
-        <div key={key} className="flex items-end gap-2">
-          <div className="flex flex-col items-center">
-            <div
-              className="rounded-xl border border-indigo-500/30 bg-slate-800/80 backdrop-blur-sm px-3 py-2 min-w-[56px] text-center"
-              style={{
-                boxShadow: "0 2px 12px rgba(99,102,241,0.15), inset 0 1px 0 rgba(255,255,255,0.05)",
-              }}
-            >
-              <span className="font-mono text-2xl font-bold text-white leading-none">
-                {pad(time[key])}
-              </span>
-            </div>
-            <span className="mt-1.5 text-[10px] font-medium uppercase tracking-widest text-slate-500">
-              {label}
-            </span>
+    <div className="grid grid-cols-4 gap-2 w-full min-w-0">
+      {units.map(([key, label]) => (
+        <div key={key} className="min-w-0 text-center">
+          <div className="rounded-lg border border-[#2D4D41] bg-[#14211D] px-1 py-2 shadow-inner">
+            <span className="font-mono text-lg sm:text-xl font-bold text-[#C7F36B] leading-none tabular-nums">{pad(time[key])}</span>
           </div>
-          {i < 3 && (
-            <span className="mb-5 font-mono text-2xl font-bold text-indigo-500/60 leading-none select-none">
-              :
-            </span>
-          )}
+          <span className="block mt-1 text-[9px] font-mono font-bold uppercase tracking-wider text-[#6B8A7D]">{label}</span>
         </div>
       ))}
     </div>

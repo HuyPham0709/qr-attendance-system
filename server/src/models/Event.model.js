@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const crypto = require('node:crypto');
 
 const eventSchema = new mongoose.Schema({
   organizationId: { type: mongoose.Schema.Types.ObjectId, ref: 'Organization', required: true, index: true },
@@ -6,6 +7,11 @@ const eventSchema = new mongoose.Schema({
   slug: { type: String, unique: true },
   description: String,
   banner: String,
+  // Video hero cho trang chi tiet public (client-attendee) - optional, event
+  // cu khong co field nay van hoat dong binh thuong (FE tu fallback ve banner
+  // hoac gradient neu rong). URL video mp4 truc tiep (khong dung link YouTube/
+  // Vimeo embed vi FE render bang the <video> thuan, khong dung iframe).
+  videoUrl: String,
   // --- Noi dung mo rong cho trang chi tiet/dat ve public (client-attendee) ---
   // Tat ca optional -> event cu (khong co field nay) van hoat dong binh
   // thuong, trang attendee tu an phan section tuong ung neu rong/thieu.
@@ -33,6 +39,8 @@ const eventSchema = new mongoose.Schema({
   startAt: { type: Date, required: true },
   endAt: { type: Date, required: true },
   status: { type: String, enum: ['draft', 'published', 'ongoing', 'completed', 'cancelled'], default: 'draft' },
+  cancelledAt: Date,
+  cancelledBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   settings: {
     allowMultipleCheckIn: { type: Boolean, default: false },
     requireGeoFence: { type: Boolean, default: false },
@@ -48,6 +56,16 @@ const eventSchema = new mongoose.Schema({
     totalCheckedIn: { type: Number, default: 0 }
   }
 }, { timestamps: true });
+
+// MongoDB unique index considers missing slug as null. Always assign a slug
+// before insert so creating multiple events through the admin form succeeds.
+eventSchema.pre('validate', function () {
+  if (!this.slug) {
+    const base = (this.name || 'event').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/gi, 'd').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'event';
+    this.slug = `${base}-${crypto.randomBytes(6).toString('hex')}`;
+  }
+});
 
 eventSchema.index({ organizationId: 1, startAt: -1 });
 

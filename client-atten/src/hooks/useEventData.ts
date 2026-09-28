@@ -15,15 +15,21 @@ interface EventDataState {
   error: string | null;
 }
 
-export function useEventData(eventId: string) {
+export function useEventData(eventId: string | null) {
   const [state, setState] = useState<EventDataState>({
     event: null,
     ticketTypes: [],
-    loading: true,
+    // Chưa có eventId (đang ở trang chủ, chưa chọn sự kiện nào) thì không có
+    // gì để load — loading:false ngay từ đầu để App.tsx không kẹt ở skeleton.
+    loading: eventId != null,
     error: null
   });
 
   const load = useCallback(async () => {
+    if (!eventId) {
+      setState({ event: null, ticketTypes: [], loading: false, error: null });
+      return;
+    }
     setState((s) => ({ ...s, loading: true, error: null }));
     try {
       const [event, ticketTypesRes] = await Promise.all([

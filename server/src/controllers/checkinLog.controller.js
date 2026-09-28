@@ -3,7 +3,7 @@ const CheckInLog = require('../models/CheckInLog.model');
 const Event = require('../models/Event.model');
 const Attendee = require('../models/Attendee.model');
 const { ok, fail } = require('../utils/apiResponse');
-const { authenticate, authorize } = require('../middlewares/auth.middleware');
+const { authenticate, authorize, ensureEventAccess } = require('../middlewares/auth.middleware');
 const { validate } = require('../middlewares/validate.middleware');
 const { listCheckInLogsSchema } = require('../validators/checkinLog.validator');
 
@@ -17,12 +17,35 @@ async function listCheckInLogs(req, res, next) {
 
     const filter = {};
 
+    // LỖ HỔNG ĐÃ VÁ: bản trước dùng filter.eventId = {$in: orgEventIds} cho
+    // organizer rồi NGAY SAU ĐÓ lại ghi đè vô điều kiện bằng
+    // "if (eventId) filter.eventId = eventId" — nghĩa là organizer (và đặc
+    // biệt scanner_staff, vốn hoàn toàn không có nhánh xử lý riêng) có thể
+    // truyền eventId bất kỳ để xem log check-in (kèm tên/email người tham
+    // dự) của sự kiện KHÔNG thuộc quyền quản lý/không được gán cho mình.
     if (req.user.role === 'organizer') {
       const orgEventIds = await Event.find({ organizationId: req.user.organizationId }).distinct('_id');
-      filter.eventId = { $in: orgEventIds };
-    }
-
-    if (eventId) {
+      if (eventId) {
+        if (!orgEventIds.some((id) => id.toString() === eventId)) {
+          return fail(res, 403, 'Bạn không có quyền xem log của event này', 'FORBIDDEN');
+        }
+        filter.eventId = eventId;
+      } else {
+        filter.eventId = { $in: orgEventIds };
+      }
+    } else if (req.user.role === 'scanner_staff') {
+      if (!eventId) {
+        return fail(res, 400, 'Thiếu eventId', 'MISSING_EVENT_ID');
+      }
+      if (!mongoose.Types.ObjectId.isValid(eventId)) {
+        return fail(res, 400, 'eventId không hợp lệ', 'INVALID_ID');
+      }
+      if (!(await ensureEventAccess(req.user, eventId))) {
+        return fail(res, 403, 'Bạn không được gán vào sự kiện này', 'EVENT_NOT_ASSIGNED');
+      }
+      filter.eventId = eventId;
+    } else if (eventId) {
+      // super_admin: được lọc theo eventId bất kỳ, không giới hạn.
       filter.eventId = eventId;
     }
 

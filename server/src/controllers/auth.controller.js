@@ -114,18 +114,42 @@ async function refresh(req, res) {
   const token = req.cookies?.[REFRESH_COOKIE];
 
   try {
-    const { accessToken, refreshToken, refreshMaxAgeMs } = await authService.refresh({
+    const { accessToken, refreshToken, refreshMaxAgeMs, user } = await authService.refresh({
       refreshToken: token,
       ip: req.ip,
       userAgent: req.get('user-agent')
     });
 
     setAuthCookies(res, { accessToken, refreshToken, refreshMaxAgeMs });
-    return ok(res, { message: 'Refresh thành công' });
+    // ĐÃ VÁ: trước đây chỉ trả { message } — FE không có cách nào biết
+    // user là ai (role/organizationId) sau khi refresh, nên bootstrap lúc
+    // F5 không render lại được app, phải bắt login lại dù cookie vẫn hợp
+    // lệ. Giờ trả kèm `user` để App.tsx phục hồi session ngay từ đây.
+    return ok(res, { message: 'Refresh thành công', user });
   } catch (err) {
     // Bất kỳ lỗi refresh nào (hết hạn, bị revoke, reuse bị phát hiện...) đều
     // xoá sạch cookie phía client để buộc đăng nhập lại, tránh vòng lặp lỗi.
     clearAuthCookies(res);
+    if (err instanceof authService.AuthError) {
+      return fail(res, err.status, err.message, err.code);
+    }
+    throw err;
+  }
+}
+
+/**
+ * GET /api/auth/me
+ * Dùng cho bước bootstrap ở FE (F5/mở lại tab): access token (cookie
+ * httpOnly) còn hạn -> trả lại user ngay, không cần rotate refresh token.
+ * Route này gắn `authenticate` middleware nên req.user đã có sẵn
+ * {id, role, organizationId} từ access token; đọc lại từ DB để có đủ
+ * `name` + phản ánh đúng trạng thái mới nhất.
+ */
+async function me(req, res) {
+  try {
+    const result = await authService.getMe({ userId: req.user.id });
+    return ok(res, result);
+  } catch (err) {
     if (err instanceof authService.AuthError) {
       return fail(res, err.status, err.message, err.code);
     }
@@ -140,4 +164,4 @@ async function logout(req, res) {
   return ok(res, { message: 'Đã đăng xuất' });
 }
 
-module.exports = { login, verify2FA, setup2FA, confirmSetup2FA, refresh, logout };
+module.exports = { login, verify2FA, setup2FA, confirmSetup2FA, refresh, logout, me };

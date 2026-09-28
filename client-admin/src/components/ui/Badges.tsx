@@ -1,62 +1,59 @@
 import React from 'react'
 import { StatusBadgeType, EventStatus, ScanResult } from '../../types'
+import { CheckCircle, Clock, XCircle, WarningCircle, EyeSlash } from '@phosphor-icons/react'
 
 export function StatusBadge({ status }: { status: StatusBadgeType }) {
-  const raw = String(status)
-  const key = raw.charAt(0).toLowerCase() + raw.slice(1)
-  const cfg: Record<string, { bg: string; text: string; dot: string }> = {
-    checkedin:      { bg: 'bg-emerald-50 border border-emerald-200', text: 'text-emerald-700', dot: 'bg-emerald-500' },
-    registered:      { bg: 'bg-blue-50 border border-blue-200',    text: 'text-blue-700',    dot: 'bg-blue-500' },
-    revoked:         { bg: 'bg-red-50 border border-red-200',      text: 'text-red-700',     dot: 'bg-red-500' },
-    offlinepending:  { bg: 'bg-amber-50 border border-amber-200',  text: 'text-amber-700',   dot: 'bg-amber-500' },
-    noshow:          { bg: 'bg-slate-50 border border-slate-200',  text: 'text-slate-700',   dot: 'bg-slate-500' },
+  const raw = String(status || '')
+  const key = raw.toLowerCase().replace(/[^a-z]/g, '')
+
+  const map: Record<string, { label: string; bg: string; text: string; icon: React.ReactNode }> = {
+    checkedin: { label: 'Đã điểm danh', bg: 'bg-[#EAF6F0] border-[#16845B]/30', text: 'text-[#16845B]', icon: <CheckCircle size={13} weight="fill" /> },
+    registered: { label: 'Đã đăng ký', bg: 'bg-[#F4F1E8] border-[#8E9893]/40', text: 'text-[#48534E]', icon: <Clock size={13} weight="bold" /> },
+    revoked: { label: 'Đã thu hồi', bg: 'bg-[#FCEEEE] border-[#C63D3D]/30', text: 'text-[#C63D3D]', icon: <XCircle size={13} weight="fill" /> },
+    offlinepending: { label: 'Chờ đồng bộ', bg: 'bg-[#FDF4E7] border-[#C97812]/30', text: 'text-[#C97812]', icon: <WarningCircle size={13} weight="fill" /> },
+    noshow: { label: 'Vắng mặt', bg: 'bg-[#ECE8DD] border-[#8E9893]/30', text: 'text-[#8E9893]', icon: <EyeSlash size={13} weight="bold" /> },
   }
-  const cfgCapitalized: Record<StatusBadgeType, { bg: string; text: string; dot: string }> = {
-    'Checked-in':      { bg: 'bg-emerald-50 border border-emerald-200', text: 'text-emerald-700', dot: 'bg-emerald-500' },
-    'Registered':      { bg: 'bg-blue-50 border border-blue-200',    text: 'text-blue-700',    dot: 'bg-blue-500' },
-    'Revoked':         { bg: 'bg-red-50 border border-red-200',      text: 'text-red-700',     dot: 'bg-red-500' },
-    'Offline Pending': { bg: 'bg-amber-50 border border-amber-200',  text: 'text-amber-700',   dot: 'bg-amber-500' },
-  }
-  const item = cfg[key] || cfgCapitalized[raw as StatusBadgeType] || { bg: 'bg-slate-50 border border-slate-200', text: 'text-slate-700', dot: 'bg-slate-500' }
-  const { bg, text, dot } = item
+
+  const badge = map[key] || { label: raw, bg: 'bg-[#F4F1E8] border-[#E2DDD0]', text: 'text-[#14211D]', icon: null }
+
   return (
-    <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium ${bg} ${text}`}>
-      <span className={`w-1.5 h-1.5 rounded-full ${dot}`} />
-      {raw}
+    <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold border ${badge.bg} ${badge.text}`}>
+      {badge.icon}
+      <span>{badge.label}</span>
     </span>
   )
 }
 
 export function EventStatusBadge({ status }: { status: EventStatus }) {
-  const raw = String(status)
-  const key = raw.charAt(0).toLowerCase() + raw.slice(1)
-  const cfg: Record<string, { bg: string; text: string }> = {
-    ongoing:   { bg: 'bg-emerald-100', text: 'text-emerald-800' },
-    published: { bg: 'bg-blue-100',    text: 'text-blue-800' },
-    draft:     { bg: 'bg-slate-100',   text: 'text-slate-600' },
-    completed: { bg: 'bg-slate-100',   text: 'text-slate-600' },
-    cancelled: { bg: 'bg-red-100',    text: 'text-red-800' },
+  const raw = String(status || '')
+  const key = raw.toLowerCase()
+  const map: Record<string, { label: string; bg: string; text?: string }> = {
+    ongoing: { label: 'Đang diễn ra', bg: 'bg-[#C7F36B] text-[#14211D] border-[#14211D]/15' },
+    published: { label: 'Đã công bố', bg: 'bg-[#14211D] text-[#FFFDF7] border-transparent' },
+    draft: { label: 'Bản nháp', bg: 'bg-[#ECE8DD] text-[#48534E] border-[#D5CEBD]' },
+    completed: { label: 'Đã kết thúc', bg: 'bg-[#EAF6F0] text-[#16845B] border-[#16845B]/20' },
+    cancelled: { label: 'Đã huỷ', bg: 'bg-[#FCEEEE] text-[#C63D3D] border-[#C63D3D]/20' },
   }
-  const { bg, text } = cfg[key] || { bg: 'bg-slate-100', text: 'text-slate-600' }
+  const item = map[key] || { label: raw, bg: 'bg-[#ECE8DD] text-[#48534E] border-[#D5CEBD]' }
   return (
-    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-semibold ${bg} ${text}`}>
-      {raw}
+    <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-bold uppercase tracking-wider border ${item.bg}`}>
+      {item.label}
     </span>
   )
 }
 
 export function ScanResultBadge({ result }: { result: ScanResult }) {
-  const cfg: Record<ScanResult, { bg: string; text: string }> = {
-    'Success':    { bg: 'bg-emerald-50 border border-emerald-200', text: 'text-emerald-700' },
-    'Duplicate':  { bg: 'bg-amber-50 border border-amber-200',     text: 'text-amber-700' },
-    'Expired QR': { bg: 'bg-orange-50 border border-orange-200',  text: 'text-orange-700' },
-    'Wrong Geo':  { bg: 'bg-purple-50 border border-purple-200',  text: 'text-purple-700' },
-    'Revoked':    { bg: 'bg-red-50 border border-red-200',         text: 'text-red-700' },
+  const map: Record<string, { label: string; bg: string; text?: string }> = {
+    'Success': { label: 'Thành công', bg: 'bg-[#EAF6F0] text-[#16845B] border-[#16845B]/30' },
+    'Duplicate': { label: 'Quét trùng', bg: 'bg-[#FDF4E7] text-[#C97812] border-[#C97812]/30' },
+    'Expired QR': { label: 'QR hết hạn', bg: 'bg-[#FCEEEE] text-[#C63D3D] border-[#C63D3D]/30' },
+    'Wrong Geo': { label: 'Sai vị trí', bg: 'bg-[#ECE8DD] text-[#48534E] border-[#8E9893]/30' },
+    'Revoked': { label: 'Đã thu hồi', bg: 'bg-[#FCEEEE] text-[#C63D3D] border-[#C63D3D]/30' },
   }
-  const { bg, text } = cfg[result]
+  const item = map[result] || { label: result, bg: 'bg-[#ECE8DD] text-[#48534E] border-[#8E9893]/30' }
   return (
-    <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium ${bg} ${text}`}>
-      {result}
+    <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold border ${item.bg}`}>
+      {item.label}
     </span>
   )
 }

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import Home from "./screens/Home";
 import EventDetail from "./screens/EventDetail";
 import DigitalPass from "./screens/DigitalPass";
 import GroupTickets from "./screens/GroupTickets";
@@ -6,24 +7,23 @@ import TicketLookup from "./screens/TicketLookup";
 import CheckoutModal from "./components/CheckoutModal";
 import { useEventData } from "./hooks/useEventData";
 import type { TicketCounts, CheckoutResult } from "./types";
+import { Ticket, MagnifyingGlass, ArrowLeft, Moon, Sun } from "@phosphor-icons/react";
+import { applyTheme, initialTheme } from "./lib/theme";
 
-type Screen = "event" | "pass" | "lookup";
-
-const EVENT_ID = import.meta.env.VITE_EVENT_ID;
+type Screen = "home" | "event" | "pass" | "lookup";
 
 export default function App() {
-  const [screen, setScreen] = useState<Screen>("event");
-  const [lang, setLang] = useState<"VI" | "EN">("VI");
+  const [screen, setScreen] = useState<Screen>("home");
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
   const [tickets, setTickets] = useState<TicketCounts>({});
   const [checkoutResult, setCheckoutResult] = useState<CheckoutResult | null>(null);
+  const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
+  const [theme, setTheme] = useState(initialTheme);
 
-  const { event, ticketTypes, loading, error, reload } = useEventData(EVENT_ID);
+  useEffect(() => { applyTheme(theme); }, [theme]);
 
-  // Khởi tạo bộ đếm số lượng vé mỗi khi danh sách ticketTypes thật về —
-  // trước đây DEFAULT_TICKETS = { vip: 0, standard: 1, earlybird: 0 } là
-  // hardcode theo 3 id giả; giờ ticketTypes._id là ObjectId động nên phải
-  // build object rỗng {ticketTypeId: 0} sau khi biết danh sách thật.
+  const { event, ticketTypes, loading, error, reload } = useEventData(selectedEventId);
+
   useEffect(() => {
     if (ticketTypes.length > 0) {
       setTickets(Object.fromEntries(ticketTypes.map((t) => [t._id, 0])));
@@ -48,164 +48,147 @@ export default function App() {
     setCheckoutResult(null);
   };
 
+  const handleSelectEvent = (eventId: string) => {
+    setSelectedEventId(eventId);
+    setTickets({});
+    setCheckoutResult(null);
+    setScreen("event");
+  };
+
+  const handleGoHome = () => {
+    setScreen("home");
+    setSelectedEventId(null);
+    setTickets({});
+    setCheckoutResult(null);
+  };
+
   return (
-    <div
-      className="min-h-full"
-      style={{ background: "radial-gradient(ellipse at top, #12172b 0%, #0f172a 60%)" }}
-    >
-      {/* Navigation */}
-      <nav
-        className="sticky top-0 z-40 border-b border-slate-800/60"
-        style={{
-          background: "rgba(15,23,42,0.88)",
-          backdropFilter: "blur(20px)",
-          WebkitBackdropFilter: "blur(20px)",
-        }}
-      >
-        <div className="max-w-5xl mx-auto px-4 lg:px-8 h-16 flex items-center justify-between gap-4">
-          {/* Logo */}
+    <div className="min-h-full bg-[#F4F1E8] text-[#14211D] flex flex-col font-sans">
+      {/* Editorial Navigation Header */}
+      <nav className="sticky top-0 z-40 bg-[#FFFDF7]/95 backdrop-blur-md border-b border-[#E2DDD0]">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+          {/* Brand Logo */}
           <button
-            onClick={() => {
-              if (screen !== "event") handleBackToEvent();
-            }}
-            className="flex items-center gap-2.5 hover:opacity-80 transition-opacity"
+            onClick={handleGoHome}
+            className="flex items-center gap-3 hover:opacity-85 transition-opacity cursor-pointer"
           >
-            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center shadow-lg shadow-indigo-500/30">
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-                <path
-                  d="M3 11l5-9 5 9H3z"
-                  stroke="white"
-                  strokeWidth="1.5"
-                  strokeLinejoin="round"
-                  fill="rgba(255,255,255,0.2)"
-                />
-                <path d="M5.5 11v2h5v-2" stroke="white" strokeWidth="1.2" strokeLinejoin="round" />
-              </svg>
+            <div className="w-9 h-9 rounded-lg bg-[#FF5A36] text-white flex items-center justify-center font-black shadow-xs">
+              <Ticket size={22} weight="bold" />
             </div>
-            <span className="font-black text-white text-lg tracking-tight hidden sm:block">
-              Vibe<span className="text-indigo-400">Ticket</span>
-            </span>
+            <div className="text-left">
+              <div className="font-extrabold text-[#14211D] text-base tracking-tight leading-none">
+                VENUE<span className="text-[#FF5A36]">SIGNAL</span>
+              </div>
+              <div className="text-[10px] font-mono text-[#8E9893] uppercase tracking-wider mt-0.5">
+                Official Event Passes
+              </div>
+            </div>
           </button>
 
-          {/* Nav links + controls */}
+          {/* Nav Actions */}
           <div className="flex items-center gap-3">
+            <button type="button" className="theme-toggle" onClick={() => setTheme(value => value === 'dark' ? 'light' : 'dark')} aria-label={theme === 'dark' ? 'Bật giao diện sáng' : 'Bật giao diện tối'} title="Đổi giao diện">{theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}</button>
+            {screen !== "home" && (
+              <button
+                onClick={handleGoHome}
+                className="hidden sm:flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg border border-[#E2DDD0] bg-[#F4F1E8] hover:bg-[#ECE8DD] text-[#14211D] transition-colors cursor-pointer"
+              >
+                <ArrowLeft size={14} weight="bold" />
+                Tất cả sự kiện
+              </button>
+            )}
+
             <button
               onClick={() => setScreen("lookup")}
-              className={`text-sm font-semibold px-4 py-2 rounded-xl transition-all ${
+              className={`text-xs font-bold px-3.5 py-2 rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
                 screen === "lookup"
-                  ? "bg-indigo-500/15 text-indigo-300 border border-indigo-500/30"
-                  : "text-slate-400 hover:text-white hover:bg-slate-800"
+                  ? "bg-[#14211D] text-[#FFFDF7] shadow-xs"
+                  : "bg-[#FFFDF7] text-[#14211D] border border-[#E2DDD0] hover:bg-[#F4F1E8]"
               }`}
             >
-              Tra Cứu Vé
+              <MagnifyingGlass size={15} weight="bold" />
+              Tra Cứu Vé QR
             </button>
 
-            {/* Lang toggle */}
-            <div className="flex items-center bg-slate-800 rounded-xl border border-slate-700/60 p-0.5">
-              {(["VI", "EN"] as const).map((l) => (
-                <button
-                  key={l}
-                  onClick={() => setLang(l)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                    lang === l
-                      ? "bg-indigo-600 text-white shadow-sm"
-                      : "text-slate-500 hover:text-slate-300"
-                  }`}
-                >
-                  {l}
-                </button>
-              ))}
-            </div>
-
-            {/* Cart badge (desktop) */}
-            {screen === "event" && event && (
-              <button
-                onClick={handleBuyTickets}
-                className="hidden lg:flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-500 to-violet-600 text-white font-bold text-sm hover:from-indigo-400 hover:to-violet-500 transition-all active:scale-[0.97] shadow-lg shadow-indigo-500/20"
-              >
-                <svg width="15" height="15" viewBox="0 0 15 15" fill="none">
-                  <path
-                    d="M1.5 5.5v-2A1 1 0 012.5 2.5h10a1 1 0 011 1v2a1.2 1.2 0 000 2.4v2A1 1 0 0112.5 11h-10a1 1 0 01-1-1v-2a1.2 1.2 0 000-2.4z"
-                    stroke="white"
-                    strokeWidth="1.3"
-                    strokeLinejoin="round"
-                  />
-                  <path d="M6 2.5v8" stroke="white" strokeWidth="1.2" strokeDasharray="1.4 1.4" />
-                </svg>
-                Đăng Ký
-              </button>
-            )}
-
-            {screen === "pass" && (
-              <button
-                onClick={handleBackToEvent}
-                className="hidden lg:flex items-center gap-1.5 px-3 py-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 text-sm font-medium transition-all"
-              >
-                ← Về trang sự kiện
-              </button>
-            )}
           </div>
         </div>
       </nav>
 
-      {/* Loading state khi đang gọi GET /api/events/:id + /api/ticket-types.
-          Trước đây chỉ là 1 dòng text canh giữa — thay bằng skeleton phác
-          đúng hình dạng trang thật (hero + 2 khối info + 2 ticket card) để
-          không bị "giật" bố cục khi dữ liệu thật load xong. */}
-      {screen === "event" && loading && (
-        <div className="animate-pulse">
-          <div className="w-full bg-slate-800/60" style={{ height: "clamp(300px, 45vw, 520px)" }} />
-          <div className="max-w-5xl mx-auto px-4 lg:px-8 pt-8 space-y-8">
-            <div className="h-28 rounded-2xl bg-slate-800/60" />
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-              <div className="h-32 rounded-2xl bg-slate-800/50" />
-              <div className="h-32 rounded-2xl bg-slate-800/50" />
+      {/* Main Content Area */}
+      <main className="flex-1">
+        {screen === "home" && (
+          <Home
+            onSelectEvent={handleSelectEvent}
+            onGoToLookup={() => setScreen("lookup")}
+          />
+        )}
+
+        {screen === "event" && loading && (
+          <div className="max-w-4xl mx-auto px-4 py-16 text-center space-y-3">
+            <div className="w-8 h-8 rounded-full border-2 border-[#FF5A36] border-t-transparent animate-spin mx-auto" />
+            <p className="text-xs font-mono text-[#8E9893]">Đang tải thông tin sự kiện...</p>
+          </div>
+        )}
+
+        {screen === "event" && !loading && error && (
+          <div className="max-w-md mx-auto px-4 py-16 text-center space-y-3">
+            <p className="text-sm font-bold text-[#C63D3D]">{error}</p>
+            <button
+              onClick={reload}
+              className="px-4 py-2 bg-[#14211D] text-white rounded-lg text-xs font-mono font-bold cursor-pointer"
+            >
+              Thử lại
+            </button>
+          </div>
+        )}
+
+        {screen === "event" && !loading && !error && event && (
+          <EventDetail
+            event={event}
+            ticketTypes={ticketTypes}
+            tickets={tickets}
+            onTicketsChange={setTickets}
+            onBuyTickets={handleBuyTickets}
+          />
+        )}
+
+        {screen === "pass" && checkoutResult && event && (
+          checkoutResult.succeeded.length === 1 && checkoutResult.failed.length === 0 ? (
+            <DigitalPass attendee={checkoutResult.succeeded[0]} event={event} onBack={handleBackToEvent} />
+          ) : (
+            <GroupTickets event={event} result={checkoutResult} onBack={handleBackToEvent} />
+          )
+        )}
+
+        {screen === "lookup" && (
+          <TicketLookup
+            onBack={handleGoHome}
+            onSelectEvent={handleSelectEvent}
+          />
+        )}
+      </main>
+
+      {/* Footer */}
+      <footer className="bg-[#14211D] text-[#FFFDF7] border-t border-[#20332D] py-10 px-4 sm:px-6 lg:px-8 mt-16">
+        <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-6">
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 rounded-lg bg-[#FF5A36] text-white flex items-center justify-center font-bold">
+              <Ticket size={18} weight="bold" />
             </div>
-            <div className="space-y-4">
-              <div className="h-6 w-40 rounded bg-slate-800/60" />
-              <div className="h-24 rounded-2xl bg-slate-800/50" />
-              <div className="h-24 rounded-2xl bg-slate-800/50" />
+            <div>
+              <div className="font-bold text-sm tracking-tight">VENUE SIGNAL ATTENDANCE</div>
+              <div className="text-[#8E9893] text-xs font-mono">Hệ thống phân phối và xác thực vé QR</div>
             </div>
           </div>
+
+          <div className="text-xs text-[#8E9893] font-mono text-center sm:text-right">
+            <div>AES-256-GCM + HMAC-SHA256 Token Protection</div>
+            <div className="mt-0.5">© 2026 QR Attendance System. All rights reserved.</div>
+          </div>
         </div>
-      )}
+      </footer>
 
-      {/* Lỗi gọi API — sai VITE_API_URL/VITE_EVENT_ID, CORS chưa mở, hoặc sự kiện không tồn tại */}
-      {screen === "event" && !loading && error && (
-        <div className="max-w-md mx-auto px-4 py-24 text-center">
-          <p className="text-rose-400 font-semibold mb-2">Không tải được sự kiện</p>
-          <p className="text-slate-400 text-sm mb-5">{error}</p>
-          <button
-            onClick={reload}
-            className="px-5 py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-500 transition-colors"
-          >
-            Thử lại
-          </button>
-        </div>
-      )}
-
-      {/* Screen content */}
-      {screen === "event" && !loading && !error && event && (
-        <EventDetail
-          event={event}
-          ticketTypes={ticketTypes}
-          tickets={tickets}
-          onTicketsChange={setTickets}
-          onBuyTickets={handleBuyTickets}
-        />
-      )}
-
-      {screen === "pass" && checkoutResult && event && (
-        checkoutResult.succeeded.length === 1 && checkoutResult.failed.length === 0 ? (
-          <DigitalPass attendee={checkoutResult.succeeded[0]} event={event} onBack={handleBackToEvent} />
-        ) : (
-          <GroupTickets event={event} result={checkoutResult} onBack={handleBackToEvent} />
-        )
-      )}
-
-      {screen === "lookup" && <TicketLookup eventId={EVENT_ID} />}
-
-      {/* Checkout modal */}
+      {/* Checkout Modal */}
       {isCheckoutOpen && event && (
         <CheckoutModal
           eventId={event._id}

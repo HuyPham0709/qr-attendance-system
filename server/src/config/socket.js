@@ -15,14 +15,44 @@ const { registerSocketHandlers } = require('../sockets');
 
 let io = null;
 
+// ĐÃ VÁ: cùng bug CORS đã note trong app.js — code cũ đọc thẳng
+// process.env.CLIENT_ORIGIN, nhưng .env thực tế chỉ định nghĩa
+// CLIENT_ADMIN_ORIGIN / CLIENT_SCANNER_ORIGIN / CLIENT_ATTENDEE_ORIGIN,
+// nên CLIENT_ORIGIN luôn undefined. Với Socket.io, origin undefined
+// nghĩa là KHÔNG set Access-Control-Allow-Origin cho origin nào cả (khác
+// hành vi cors() của Express khi origin là hàm callback) -> mọi kết nối
+// polling/websocket từ trình duyệt đều bị chặn bởi CORS, dù REST API
+// (app.js) đã whitelist đúng. Xây lại đúng 1 danh sách allowedOrigins
+// dùng chung logic với app.js (đọc nhiều biến env, hỗ trợ CLIENT_ORIGIN
+// dạng nhiều origin cách nhau dấu phẩy) thay vì đọc mỗi CLIENT_ORIGIN.
+function getAllowedOrigins() {
+  return [
+    process.env.CLIENT_ADMIN_ORIGIN,
+    process.env.CLIENT_SCANNER_ORIGIN,
+    process.env.CLIENT_ATTENDEE_ORIGIN,
+    ...(process.env.CLIENT_ORIGIN ? process.env.CLIENT_ORIGIN.split(',') : [])
+  ]
+    .map((o) => o && o.trim())
+    .filter(Boolean);
+}
+
 /**
  * @param {import('http').Server} httpServer
  * @returns {Server}
  */
 function initSocket(httpServer) {
+  const allowedOrigins = getAllowedOrigins();
+
   io = new Server(httpServer, {
     cors: {
-      origin: process.env.CLIENT_ORIGIN,
+      origin(origin, callback) {
+        // origin undefined = kết nối không qua trình duyệt (server-to-server,
+        // Postman...) hoặc same-origin -> luôn cho qua, giống app.js.
+        if (!origin || allowedOrigins.includes(origin)) {
+          return callback(null, true);
+        }
+        return callback(new Error(`Socket.io CORS: origin "${origin}" không nằm trong whitelist`));
+      },
       credentials: true
     }
   });

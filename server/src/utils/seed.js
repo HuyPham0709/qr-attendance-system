@@ -103,7 +103,34 @@ async function seedEvents(organizationId) {
     organizationId,
     name: 'Tech Summit 2026',
     slug: slugify(`tech-summit-2026-${now}`),
-    description: 'Sự kiện công nghệ thường niên của CLB.',
+    description: 'Sự kiện công nghệ thường niên của CLB — nơi hội tụ cộng đồng lập trình viên, diễn giả và nhà tuyển dụng hàng đầu.',
+    // Asset sự kiện dùng ảnh raster thực tế tại /assets/events/
+    banner: '/assets/events/tech-summit-hero.jpg',
+    videoUrl: '',
+    gallery: [
+      '/assets/events/workshop-ai-hall.jpg',
+      '/assets/events/venue-registration-gate.jpg',
+      '/assets/events/innovation-keynote.jpg'
+    ],
+    highlights: [
+      '20+ diễn giả từ các công ty công nghệ hàng đầu Việt Nam',
+      'Khu vực triển lãm sản phẩm & tuyển dụng trực tiếp',
+      'Workshop thực hành AI/Cloud song song 3 phòng',
+      'Networking dinner sau chương trình chính'
+    ],
+    agenda: [
+      { time: '08:00', title: 'Đón khách & check-in', description: 'Nhận vé, thẻ đeo và tài liệu sự kiện.' },
+      { time: '09:00', title: 'Khai mạc', description: 'Phát biểu chào mừng từ Ban tổ chức.' },
+      { time: '09:30', title: 'Keynote: Tương lai AI tại Việt Nam' },
+      { time: '11:00', title: 'Workshop song song', description: 'Chọn 1 trong 3 track: AI, Cloud, Mobile.' },
+      { time: '13:30', title: 'Networking & triển lãm gian hàng' }
+    ],
+    organizerInfo: {
+      name: 'CLB Công nghệ ABC',
+      logo: '/assets/placeholders/organizer-logo.svg',
+      description: 'Câu lạc bộ công nghệ trực thuộc trường, hoạt động từ 2019.'
+    },
+    tags: ['Công nghệ', 'AI', 'Networking'],
     location: {
       address: '123 Nguyễn Huệ, Quận 1, TP.HCM',
       geo: { lat: 10.7769, lng: 106.7009 },
@@ -132,6 +159,17 @@ async function seedEvents(organizationId) {
     name: 'Đào tạo Kỹ năng Lập trình',
     slug: slugify(`training-workshop-${now}`),
     description: 'Workshop về React, Node.js và các công nghệ hiện đại.',
+    banner: '/assets/events/workshop-ai-hall.jpg',
+    gallery: [
+      '/assets/events/tech-summit-hero.jpg',
+      '/assets/events/venue-registration-gate.jpg'
+    ],
+    highlights: [
+      'Thực hành trực tiếp trên project thật, có mentor kèm 1-1',
+      'Tài liệu + slide được gửi lại sau buổi học',
+      'Chứng nhận hoàn thành khoá học'
+    ],
+    tags: ['Workshop', 'Lập trình', 'Miễn phí'],
     location: {
       address: '456 Lê Lợi, Quận 1, TP.HCM',
       geo: { lat: 10.77, lng: 106.70 },
@@ -279,6 +317,15 @@ async function run() {
         await seedAttendees(event, ticketTypes, scannerUser);
       }
     }
+
+    // Gán 2 event đầu (chưa kết thúc) cho nhân viên soát vé — thiếu bước
+    // này thì app client-scanner đăng nhập xong sẽ thấy danh sách sự kiện
+    // trống (getEvents() trả [] khi assignedEvents rỗng).
+    scannerUser.assignedEvents = events
+      .filter((e) => e.status !== 'completed')
+      .map((e) => e._id);
+    await scannerUser.save();
+    console.log(`✅ Đã gán ${scannerUser.assignedEvents.length} sự kiện cho scanner@demo.com`);
 
     console.log('\n🎉 Seed xong. Tài khoản demo (mật khẩu: 123456):');
     console.log('   - admin@demo.com     (super_admin)');

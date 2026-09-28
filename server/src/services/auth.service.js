@@ -64,9 +64,7 @@ function sanitizeUser(userDoc) {
     organizationId: userDoc.organizationId,
     assignedEvents: userDoc.assignedEvents
   };
-}
-
-/**
+}/**
  * Đăng nhập.
  * @returns {{accessToken:string, refreshToken:string, refreshMaxAgeMs:number, user:object}}
  */
@@ -354,8 +352,34 @@ async function refresh({ refreshToken, ip, userAgent }) {
   return {
     accessToken,
     refreshToken: newRefreshToken,
-    refreshMaxAgeMs: nextExpiresAt.getTime() - now
+    refreshMaxAgeMs: nextExpiresAt.getTime() - now,
+    // ĐÃ VÁ: trước đây refresh() không trả `user`, nên FE không có cách
+    // nào khôi phục lại role/organizationId sau khi F5 (access token JWT
+    // decode được ở FE nhưng đó là việc không nên làm — payload access
+    // token không có `name`, và tự decode JWT ở FE là anti-pattern, nên
+    // query lại DB cho chắc + luôn đúng dữ liệu mới nhất, vd role vừa bị
+    // đổi). Bootstrap ở App.tsx dùng field này để phục hồi session sau F5
+    // mà không cần thêm 1 round-trip gọi /me riêng.
+    user: sanitizeUser(user)
   };
+}
+
+/**
+ * Lấy lại thông tin user hiện tại từ access token còn hạn — dùng cho
+ * bước bootstrap ở FE (F5/mở lại tab): access token còn hạn thì gọi cái
+ * này là đủ, khỏi cần rotate refresh token làm gì (rotate refresh không
+ * cần thiết + tốn 1 lượt ghi DB mỗi lần F5 nếu access token vẫn còn hạn).
+ * Đọc lại từ DB (không chỉ trả thẳng payload JWT) để có đủ `name` (JWT
+ * access token không mang field này) và để luôn phản ánh đúng trạng thái
+ * mới nhất (vd admin vừa đổi role/khoá tài khoản thì lần gọi /me tiếp
+ * theo phải thấy ngay, không phải đợi access token cũ hết hạn).
+ */
+async function getMe({ userId }) {
+  const user = await User.findById(userId);
+  if (!user || !user.isActive) {
+    throw new AuthError(401, 'Phiên đăng nhập không hợp lệ', 'UNAUTHENTICATED');
+  }
+  return { user: sanitizeUser(user) };
 }
 
 /**
@@ -398,5 +422,6 @@ module.exports = {
   setup2FA,
   confirm2FASetup,
   refresh,
-  logout
+  logout,
+  getMe
 };

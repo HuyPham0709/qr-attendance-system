@@ -36,18 +36,37 @@ const app = express();
 // cách nhau bởi dấu phẩy, để không bị cứng vào đúng 1 cổng 5173/5174 —
 // môi trường dev có thể chạy ở cổng khác (vd devcontainer/cloud IDE hay
 // forward qua 1 cổng khác như 8443).
-const allowedOrigins = [
+const defaultDevOrigins = [
+  'http://localhost:5173',
+  'http://localhost:5174',
+  'http://localhost:8443',
+  'http://localhost:5175',
+  'http://localhost:3000',
+  'http://127.0.0.1:5173',
+  'http://127.0.0.1:5174',
+  'http://127.0.0.1:8443',
+  'http://127.0.0.1:5175'
+];
+
+const configuredOrigins = [
   process.env.CLIENT_ADMIN_ORIGIN,
   process.env.CLIENT_SCANNER_ORIGIN,
-  // Trang đăng ký/tra cứu vé công khai của Attendee (client-attendee/) —
-  // cùng lý do CORS như 2 client kia: bắt buộc liệt kê origin cụ thể vì
-  // registration form không dùng cookie nhưng vẫn qua CORS của trình
-  // duyệt khi gọi fetch/axios sang server ở port khác.
   process.env.CLIENT_ATTENDEE_ORIGIN,
   ...(process.env.CLIENT_ORIGIN ? process.env.CLIENT_ORIGIN.split(',') : [])
 ]
   .map((o) => o && o.trim())
   .filter(Boolean);
+
+const allowedOrigins = process.env.NODE_ENV === 'production'
+  ? configuredOrigins
+  : Array.from(new Set([...configuredOrigins, ...defaultDevOrigins]));
+
+const helmet = require('helmet');
+const { noSqlInjectionSanitizer } = require('./middlewares/sanitizer.middleware');
+
+app.use(helmet({
+  crossOriginResourcePolicy: { policy: 'cross-origin' }
+}));
 
 app.use(cors({
   origin(origin, callback) {
@@ -61,11 +80,10 @@ app.use(cors({
   },
   credentials: true
 }));
-app.use(express.json());
-// BẮT BUỘC: thiếu dòng này, req.cookies luôn undefined -> auth.controller.js
-// (đọc REFRESH_COOKIE) và auth.middleware.js (đọc ACCESS_COOKIE) sẽ luôn
-// coi như "chưa đăng nhập" dù cookie đã được trình duyệt gửi lên đúng.
-// Cần `npm install cookie-parser` nếu package.json chưa có.
+
+app.use(express.json({ limit: process.env.BODY_LIMIT || '2mb' }));
+app.use(express.urlencoded({ extended: true, limit: '2mb' }));
+app.use(noSqlInjectionSanitizer);
 app.use(cookieParser());
 
 // Health check route

@@ -7,6 +7,7 @@ const geoSchema = z.object({
 });
 
 const scanCheckInSchema = z.object({
+  clientScanId: z.string().trim().min(1).max(160).optional(),
   token: z.string().min(1, 'Thiếu token QR'),
   gate: z.string().trim().min(1).optional(),
   deviceId: z.string().trim().min(1).optional(),
@@ -20,6 +21,7 @@ const scanCheckInSchema = z.object({
 });
 
 const manualCheckInSchema = z.object({
+  clientScanId: z.string().trim().min(1).max(160).optional(),
   attendeeId: z.string().regex(/^[0-9a-fA-F]{24}$/, 'attendeeId không hợp lệ'),
   gate: z.string().trim().min(1).optional(),
   // Bắt buộc theo mục 1.3 spec: "mọi thao tác manual check-in cần ghi log
@@ -40,6 +42,7 @@ const syncBatchSchema = z.object({
   records: z
     .array(
       z.object({
+        clientScanId: z.string().trim().min(1).max(160).optional(),
         token: z.string().min(1, 'Thiếu token QR'),
         clientTimestamp: z.coerce.date().optional()
       })

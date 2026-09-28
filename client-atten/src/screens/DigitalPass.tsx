@@ -141,14 +141,14 @@ export default function DigitalPass({ attendee, event, onBack }: Props) {
       <div className="max-w-lg mx-auto px-4 pt-6 space-y-6">
         {/* Page header */}
         <div className="text-center fade-up">
-          <div className="inline-flex items-center gap-2 bg-indigo-500/10 border border-indigo-500/25 rounded-full px-4 py-1.5 mb-3">
-            <div className="w-2 h-2 rounded-full bg-indigo-400 badge-blink" />
-            <span className="text-xs text-indigo-300 font-semibold uppercase tracking-widest">
+          <div className="inline-flex items-center gap-2 bg-[#FF5A36]/15 border border-[#FF5A36]/30 rounded-full px-4 py-1.5 mb-3">
+            <div className="w-2 h-2 rounded-full bg-[#FF5A36] badge-blink" />
+            <span className="text-xs text-[#FF5A36] font-mono font-bold uppercase tracking-widest">
               Vé Điện Tử
             </span>
           </div>
           <h1 className="text-2xl font-black text-white">{event.name}</h1>
-          <p className="text-slate-400 text-sm mt-1">
+          <p className="text-[#8E9893] text-sm mt-1">
             {formatDateLabel(event.startAt)}
             {event.location?.address ? ` · ${event.location.address}` : ""}
           </p>
@@ -158,23 +158,22 @@ export default function DigitalPass({ attendee, event, onBack }: Props) {
         <div
           className="rounded-3xl overflow-visible relative fade-up"
           style={{
-            background: "linear-gradient(145deg, #1e293b 0%, #162033 100%)",
-            border: "1px solid rgba(99,102,241,0.3)",
-            boxShadow: "0 8px 40px rgba(99,102,241,0.2), 0 2px 8px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.06)",
+            background: "#14211D",
+            border: "1px solid #2D4D41",
+            boxShadow: "0 8px 30px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.06)",
           }}
         >
           {/* Top gradient accent */}
           <div
-            className="absolute top-0 left-0 right-0 h-px rounded-t-3xl"
-            style={{ background: "linear-gradient(90deg, transparent, rgba(99,102,241,0.6), rgba(139,92,246,0.6), transparent)" }}
+            className="absolute top-0 left-0 right-0 h-1 rounded-t-3xl bg-[#FF5A36]"
           />
 
           {/* Header */}
           <div className="px-6 pt-6 pb-4 flex items-start justify-between">
             <div>
               <div className="flex items-center gap-2 mb-1">
-                <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center">
-                  <span className="font-black text-white text-[10px]">
+                <div className="w-8 h-8 rounded-xl bg-[#14211D] border border-[#2D4D41] flex items-center justify-center">
+                  <span className="font-mono font-black text-[#C7F36B] text-[10px]">
                     {event.name.slice(0, 2).toUpperCase()}
                   </span>
                 </div>
@@ -198,38 +197,38 @@ export default function DigitalPass({ attendee, event, onBack }: Props) {
             <div className="w-[200px] h-[200px] rounded-2xl bg-white p-3 flex items-center justify-center overflow-hidden">
               <img src={attendee.qrDataUrl} alt="Mã QR check-in" className="w-full h-full object-contain" />
             </div>
-            <p className="mt-4 text-[10px] font-mono text-slate-500 tracking-widest uppercase">
+            <p className="mt-4 text-[10px] font-mono text-[#8E9893] tracking-widest uppercase">
               Quét mã để check-in
             </p>
           </div>
 
           {/* Dashed separator with notches */}
           <div className="relative mx-5 my-2">
-            <div className="absolute -left-9 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-slate-950 border border-slate-700/40" />
-            <div className="border-t-2 border-dashed border-indigo-500/25" />
-            <div className="absolute -right-9 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-slate-950 border border-slate-700/40" />
+            <div className="absolute -left-9 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-[#14211D] border border-[#2D4D41]" />
+            <div className="border-t-2 border-dashed border-[#2D4D41]" />
+            <div className="absolute -right-9 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-[#14211D] border border-[#2D4D41]" />
           </div>
 
           {/* Attendee stub */}
           <div className="px-6 pb-6 pt-4">
             <div className="grid grid-cols-2 gap-x-6 gap-y-3">
               <div>
-                <p className="text-[10px] text-slate-500 uppercase tracking-widest font-medium">Họ và tên</p>
+                <p className="text-[10px] text-[#8E9893] uppercase tracking-widest font-medium">Họ và tên</p>
                 <p className="font-bold text-white text-sm mt-0.5">{attendee.name}</p>
               </div>
               <div>
-                <p className="text-[10px] text-slate-500 uppercase tracking-widest font-medium">Loại vé</p>
-                <p className="font-bold text-indigo-300 text-sm mt-0.5">{attendee.ticketName}</p>
+                <p className="text-[10px] text-[#8E9893] uppercase tracking-widest font-medium">Loại vé</p>
+                <p className="font-bold text-[#FF5A36] text-sm mt-0.5">{attendee.ticketName}</p>
               </div>
               <div className="col-span-2">
-                <p className="text-[10px] text-slate-500 uppercase tracking-widest font-medium">Mã vé</p>
+                <p className="text-[10px] text-[#8E9893] uppercase tracking-widest font-medium">Mã vé</p>
                 <p className="font-mono font-bold text-white text-base mt-0.5 tracking-[0.2em]">
                   {attendee.ticketCode}
                 </p>
               </div>
               <div>
-                <p className="text-[10px] text-slate-500 uppercase tracking-widest font-medium">Ngày sự kiện</p>
-                <p className="font-medium text-slate-300 text-sm mt-0.5">{formatDateLabel(event.startAt)}</p>
+                <p className="text-[10px] text-[#8E9893] uppercase tracking-widest font-medium">Ngày sự kiện</p>
+                <p className="font-medium text-[#FFFDF7] text-sm mt-0.5">{formatDateLabel(event.startAt)}</p>
               </div>
             </div>
           </div>
@@ -243,17 +242,16 @@ export default function DigitalPass({ attendee, event, onBack }: Props) {
             </div>
           )}
 
-          <p className="text-xs text-slate-500 font-medium uppercase tracking-widest text-center">
+          <p className="text-xs text-[#8E9893] font-medium uppercase tracking-widest text-center">
             Lưu & Chia sẻ vé
           </p>
 
-          {/* Apple/Google Wallet: chưa có tích hợp thật ở backend (mục 1.4
-              "Nâng cao" trong docx) — giữ nguyên là placeholder như bản gốc. */}
+          {/* Apple/Google Wallet */}
           <div className="grid grid-cols-2 gap-3">
             <button
               disabled
               title="Chưa triển khai — cần backend sinh file .pkpass"
-              className="flex items-center justify-center gap-2 py-3.5 rounded-2xl bg-slate-800/40 border border-slate-700/40 text-slate-500 font-semibold text-sm cursor-not-allowed"
+              className="flex items-center justify-center gap-2 py-3.5 rounded-2xl bg-[#14211D]/40 border border-[#2D4D41]/40 text-[#8E9893] font-semibold text-sm cursor-not-allowed"
             >
               <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
                 <rect x="1" y="3" width="16" height="12" rx="3" stroke="currentColor" strokeWidth="1.3" />
@@ -265,7 +263,7 @@ export default function DigitalPass({ attendee, event, onBack }: Props) {
             <button
               disabled
               title="Chưa triển khai — cần backend sinh Google Wallet pass"
-              className="flex items-center justify-center gap-2 py-3.5 rounded-2xl bg-slate-800/40 border border-slate-700/40 text-slate-500 font-semibold text-sm cursor-not-allowed"
+              className="flex items-center justify-center gap-2 py-3.5 rounded-2xl bg-[#14211D]/40 border border-[#2D4D41]/40 text-[#8E9893] font-semibold text-sm cursor-not-allowed"
             >
               <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
                 <circle cx="9" cy="9" r="7" stroke="currentColor" strokeWidth="1.3" />
@@ -276,12 +274,10 @@ export default function DigitalPass({ attendee, event, onBack }: Props) {
           </div>
 
           <div className="grid grid-cols-2 gap-3">
-            {/* "Lưu QR" hoạt động thật: ảnh QR đã là data URL thật nên tải
-                trực tiếp từ trình duyệt được, không cần gọi thêm API. */}
             <a
               href={attendee.qrDataUrl}
               download={`qr-${attendee.attendeeId}.png`}
-              className="flex flex-col items-center gap-1.5 py-3 rounded-2xl bg-slate-800/50 border border-slate-700/50 hover:border-indigo-500/40 transition-all text-slate-300 hover:text-white text-xs font-medium active:scale-[0.96]"
+              className="flex flex-col items-center gap-1.5 py-3 rounded-2xl bg-[#14211D] border border-[#2D4D41] hover:border-[#FF5A36]/60 transition-all text-[#8EA399] hover:text-white text-xs font-medium active:scale-[0.96]"
             >
               <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
                 <rect x="2" y="2" width="14" height="14" rx="3" stroke="currentColor" strokeWidth="1.3" />
@@ -292,10 +288,10 @@ export default function DigitalPass({ attendee, event, onBack }: Props) {
             <button
               onClick={handleResendEmail}
               disabled={resending}
-              className="flex flex-col items-center gap-1.5 py-3 rounded-2xl bg-slate-800/50 border border-slate-700/50 hover:border-indigo-500/40 transition-all text-slate-300 hover:text-white text-xs font-medium active:scale-[0.96] disabled:opacity-50 disabled:cursor-not-allowed"
+              className="flex flex-col items-center gap-1.5 py-3 rounded-2xl bg-[#14211D] border border-[#2D4D41] hover:border-[#FF5A36]/60 transition-all text-[#8EA399] hover:text-white text-xs font-medium active:scale-[0.96] disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
-                <rect x="2" y="4" width="14" height="10" rx="2" stroke="currentColor" strokeWidth="1.3" />
+                <rect x="2" y="4" width="14" height="10" rx="2" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
                 <path d="M2 6l7 5 7-5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
               </svg>
               {resending ? "Đang gửi..." : "Gửi lại Email"}
@@ -304,14 +300,14 @@ export default function DigitalPass({ attendee, event, onBack }: Props) {
 
           <button
             onClick={onBack}
-            className="w-full py-3.5 rounded-2xl bg-violet-500/10 border border-violet-500/30 hover:bg-violet-500/18 transition-all text-violet-300 font-semibold text-sm flex items-center justify-center gap-2 active:scale-[0.98]"
+            className="w-full py-3.5 rounded-xl bg-[#FFFDF7] border-2 border-[#14211D] hover:bg-[#F4F1E8] transition-all text-[#14211D] font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.98] shadow-sm"
           >
             ← Về trang sự kiện
           </button>
         </div>
 
         {/* Security notice */}
-        <div className="bg-slate-800/30 border border-slate-700/40 rounded-2xl p-4 flex gap-3">
+        <div className="bg-[#14211D] border border-[#2D4D41] rounded-2xl p-4 flex gap-3">
           <div className="w-8 h-8 rounded-xl bg-amber-500/12 border border-amber-500/25 flex items-center justify-center flex-shrink-0">
             <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
               <path d="M7 1l1.5 3h3l-2.5 2 1 3.5L7 8l-3 1.5 1-3.5L2.5 4h3L7 1z" stroke="#f59e0b" strokeWidth="1.2" strokeLinejoin="round" />
@@ -319,7 +315,7 @@ export default function DigitalPass({ attendee, event, onBack }: Props) {
           </div>
           <div>
             <p className="text-xs font-semibold text-amber-400">Bảo mật HMAC</p>
-            <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+            <p className="text-xs text-[#8E9893] mt-0.5 leading-relaxed">
               Mã QR này được ký bằng thuật toán HMAC-SHA256. Mỗi mã chỉ có giá trị sử dụng 01 lần tại cổng check-in.
             </p>
           </div>

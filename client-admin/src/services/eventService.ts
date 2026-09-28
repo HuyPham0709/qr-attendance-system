@@ -26,6 +26,8 @@ export interface EventItem {
   organizationId: string;
   createdAt: string;
   updatedAt: string;
+  cancelledAt?: string;
+  cancelledBy?: string;
 }
 
 export interface EventsResponse {

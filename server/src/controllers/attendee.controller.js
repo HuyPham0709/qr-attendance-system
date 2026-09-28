@@ -8,6 +8,7 @@ const TicketType = require('../models/TicketType.model');
 const CheckInLog = require('../models/CheckInLog.model');
 const { sendTicketQrEmail } = require('../services/email.service');
 const { ok, fail } = require('../utils/apiResponse');
+const { ensureEventAccess } = require('../middlewares/auth.middleware');
 
 const REGISTRABLE_STATUSES = ['published', 'ongoing'];
 
@@ -73,6 +74,7 @@ async function registerAttendee(req, res, next) {
       if (!ticketType || String(ticketType.eventId) !== String(eventId)) {
         return fail(res, 400, 'Loại vé không hợp lệ cho sự kiện này', 'TICKET_TYPE_NOT_FOUND');
       }
+      if (ticketType.price > 0) return fail(res, 409, 'Vé trả phí chưa mở bán vì chưa tích hợp thanh toán', 'PAYMENT_NOT_AVAILABLE');
 
       if (ticketType.quantityLimit != null) {
         // Atomic: chỉ tăng quantitySold nếu vẫn còn chỗ tại đúng thời điểm
@@ -247,13 +249,30 @@ async function listAttendees(req, res, next) {
     if (req.user.role === 'organizer') {
       const orgEventIds = await Event.find({ organizationId: req.user.organizationId }).distinct('_id');
       if (eventId) {
-        if (!orgEventIds.includes(eventId)) {
+        if (!orgEventIds.some((id) => id.toString() === eventId)) {
           return fail(res, 403, 'Bạn không có quyền xem attendee của event này', 'FORBIDDEN');
         }
         filter.eventId = eventId;
       } else {
         filter.eventId = { $in: orgEventIds };
       }
+    } else if (req.user.role === 'scanner_staff') {
+      // LỖ HỔNG ĐÃ VÁ: trước đây scanner_staff truyền eventId bất kỳ đều
+      // được chấp nhận thẳng, không kiểm tra có được Organizer gán vào
+      // event đó hay không — nghĩa là 1 nhân viên có thể xem danh sách
+      // attendee (tên, email, SĐT) của BẤT KỲ sự kiện nào trong hệ thống,
+      // không chỉ sự kiện họ trực. Áp cùng rule ensureEventAccess() đã
+      // dùng cho /api/checkin/scan, /manual, /sync.
+      if (!eventId) {
+        return fail(res, 400, 'Thiếu eventId', 'MISSING_EVENT_ID');
+      }
+      if (!mongoose.Types.ObjectId.isValid(eventId)) {
+        return fail(res, 400, 'eventId không hợp lệ', 'INVALID_ID');
+      }
+      if (!(await ensureEventAccess(req.user, eventId))) {
+        return fail(res, 403, 'Bạn không được gán vào sự kiện này', 'EVENT_NOT_ASSIGNED');
+      }
+      filter.eventId = eventId;
     } else if (eventId) {
       if (!mongoose.Types.ObjectId.isValid(eventId)) {
         return fail(res, 400, 'eventId không hợp lệ', 'INVALID_ID');
@@ -261,13 +280,17 @@ async function listAttendees(req, res, next) {
       filter.eventId = eventId;
     }
 
-    if (status) filter.status = status;
-    else filter.status = { $ne: 'cancelled' };
+    const allowedStatuses = new Set(['registered', 'checked_in', 'checked_out', 'cancelled', 'no_show']);
+    if (status) {
+      if (!allowedStatuses.has(status)) return fail(res, 400, 'Trạng thái không hợp lệ', 'INVALID_STATUS');
+      filter.status = status;
+    }
 
     if (search) {
+      const safeSearch = String(search).trim().slice(0, 100).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       filter.$or = [
-        { fullName: { $regex: search, $options: 'i' } },
-        { email: { $regex: search, $options: 'i' } }
+        { fullName: { $regex: safeSearch, $options: 'i' } },
+        { email: { $regex: safeSearch, $options: 'i' } }
       ];
     }
 
@@ -313,9 +336,14 @@ async function getAttendee(req, res, next) {
     }
 
     if (req.user.role === 'organizer') {
-      const eventOrgId = attendee.eventId?.organizationId || attendee.eventId;
-      const event = await Event.findById(eventOrgId);
-      if (!event || event.organizationId.toString() !== req.user.organizationId.toString()) {
+      // ĐÃ VÁ BUG: bản trước lấy attendee.eventId.organizationId (organizationId
+      // của event, do đã populate('eventId', 'name organizationId')) rồi đem
+      // đi Event.findById(...) — tức tìm 1 Event có _id = organizationId, gần
+      // như không bao giờ khớp -> event luôn null -> API này luôn trả 403 cho
+      // Organizer, kể cả với attendee đúng tổ chức của họ. So sánh thẳng
+      // organizationId đã có sẵn từ populate, không cần query Event lần nữa.
+      const eventOrganizationId = attendee.eventId?.organizationId;
+      if (!eventOrganizationId || eventOrganizationId.toString() !== req.user.organizationId.toString()) {
         return fail(res, 403, 'Bạn không có quyền xem attendee này', 'FORBIDDEN');
       }
     }
@@ -328,6 +356,7 @@ async function getAttendee(req, res, next) {
 }
 
 async function createAttendee(req, res, next) {
+  let reservedTicket = null;
   try {
     const payload = req.body;
     const eventId = payload.eventId;
@@ -351,10 +380,24 @@ async function createAttendee(req, res, next) {
       }
     }
 
-    const attendee = await Attendee.create(payload);
+    const ticket = await TicketType.findOne({ _id: payload.ticketTypeId, eventId, isActive: { $ne: false }, price: 0 });
+    if (!ticket) return fail(res, 400, 'Chọn loại vé miễn phí hợp lệ cho sự kiện', 'TICKET_TYPE_NOT_FOUND');
+    const ticketFilter = { _id: ticket._id, isActive: { $ne: false }, price: 0 };
+    if (ticket.quantityLimit != null) ticketFilter.$expr = { $lt: ['$quantitySold', '$quantityLimit'] };
+    reservedTicket = await TicketType.findOneAndUpdate(ticketFilter, { $inc: { quantitySold: 1 } }, { new: true });
+    if (!reservedTicket) return fail(res, 409, 'Loại vé này đã hết chỗ', 'TICKET_SOLD_OUT');
+
+    const attendee = await Attendee.create({ ...payload, ticketTypeId: reservedTicket._id });
+    try {
+      await Event.findByIdAndUpdate(eventId, { $inc: { 'stats.totalRegistered': 1 } });
+    } catch (error) {
+      await Attendee.deleteOne({ _id: attendee._id });
+      throw error;
+    }
     const { qrSecret, ...safeAttendee } = attendee.toObject();
     return ok(res, safeAttendee, 201);
   } catch (err) {
+    if (reservedTicket) await TicketType.findByIdAndUpdate(reservedTicket._id, { $inc: { quantitySold: -1 } });
     next(err);
   }
 }
@@ -466,13 +509,14 @@ async function importAttendees(req, res, next) {
       const row = rawRows[i];
       const rowNum = i + 2;
 
-      const fullName = getCell(row, ['Họ tên', 'Họ và Tên', 'fullName', 'name', 'Name']).trim();
+      const fullName = getCell(row, ['Họ tên', 'Họ và Tên', 'Họ và tên', 'fullName', 'name', 'Name']).trim();
       const email = getCell(row, ['Email', 'email', 'E-mail']).trim().toLowerCase();
-      const phone = getCell(row, ['SĐT', 'Điện thoại', 'phone', 'Phone']).trim();
+      const phone = getCell(row, ['SĐT', 'Điện thoại', 'Số điện thoại', 'phone', 'Phone']).trim();
       const ticketName = getCell(row, ['Loại vé', 'Loại Vé', 'ticket', 'ticketType', 'Ticket Type']).trim();
-      const statusRaw = getCell(row, ['Trạng Thái', 'Status', 'status']).trim();
-      const qrVersionRaw = getCell(row, ['QR Version', 'qrVersion', 'QR Version']);
-      const gate = getCell(row, ['Cổng', 'Gate', 'gate']).trim();
+      const statusRaw = getCell(row, ['Trạng Thái', 'Trạng thái', 'Status', 'status']).trim();
+      const qrVersionRaw = getCell(row, ['Phiên bản QR', 'QR Version', 'qrVersion']);
+      const gate = getCell(row, ['Cổng', 'Cổng soát vé', 'Gate', 'gate']).trim();
+      const checkInAtRaw = getCell(row, ['Thời gian điểm danh', 'Thời gian check-in', 'checkInAt']).trim();
 
       if (!fullName) {
         errors.push({ row: rowNum, error: 'Thiếu họ tên', data: row });
@@ -493,18 +537,36 @@ async function importAttendees(req, res, next) {
         'registered': 'registered', 'đã đăng ký': 'registered',
         'checked_in': 'checked_in', 'đã check-in': 'checked_in', 'đã check in': 'checked_in',
         'checked_out': 'checked_out', 'đã ra về': 'checked_out',
-        'cancelled': 'cancelled', 'đã hủy': 'cancelled', 'hủy': 'cancelled',
+        'cancelled': 'cancelled', 'đã hủy': 'cancelled', 'hủy': 'cancelled', 'đã thu hồi': 'cancelled',
         'no_show': 'no_show', 'vắng mặt': 'no_show'
       };
-      const status = statusMap[statusRaw.toLowerCase()] || 'registered';
-
-      let ticketTypeId;
-      if (ticketName) {
-        const ticketType = await TicketType.findOne({ eventId, name: ticketName }).lean();
-        if (ticketType) {
-          ticketTypeId = ticketType._id;
-        }
+      const status = statusRaw ? statusMap[statusRaw.toLowerCase()] : 'registered';
+      if (!status) {
+        errors.push({ row: rowNum, error: 'Trạng thái không hợp lệ', data: row });
+        continue;
       }
+      const qrVersion = qrVersionRaw ? Number(qrVersionRaw) : 1;
+      if (!Number.isInteger(qrVersion) || qrVersion < 1) {
+        errors.push({ row: rowNum, error: 'Phiên bản QR không hợp lệ', data: row });
+        continue;
+      }
+      const checkedIn = status === 'checked_in' || status === 'checked_out';
+      const checkInAt = checkInAtRaw ? new Date(checkInAtRaw) : new Date();
+      if (checkedIn && Number.isNaN(checkInAt.getTime())) {
+        errors.push({ row: rowNum, error: 'Thời gian điểm danh không hợp lệ', data: row });
+        continue;
+      }
+
+      const ticketType = ticketName
+        ? await TicketType.findOne({ eventId, name: ticketName, price: 0, isActive: { $ne: false } }).lean()
+        : (await TicketType.find({ eventId, price: 0, isActive: { $ne: false } }).limit(2).lean()).length === 1
+          ? (await TicketType.findOne({ eventId, price: 0, isActive: { $ne: false } }).lean())
+          : null;
+      if (!ticketType) {
+        errors.push({ row: rowNum, error: 'Thiếu hoặc sai loại vé miễn phí', data: row });
+        continue;
+      }
+      const ticketTypeId = ticketType._id;
 
       const attendeeData = {
         eventId,
@@ -513,16 +575,35 @@ async function importAttendees(req, res, next) {
         phone: phone || undefined,
         ticketTypeId,
         status,
-        qrVersion: qrVersionRaw ? Number(qrVersionRaw) : 1,
-        checkIn: gate ? { gate } : undefined
+        qrVersion,
+        checkIn: checkedIn ? { isCheckedIn: true, checkInAt, gate: gate || undefined, method: 'kiosk' } : undefined
       };
 
+      let reserved = false;
+      let createdAttendee = null;
+      let statsUpdated = false;
       try {
+        const filter = { _id: ticketTypeId, price: 0, isActive: { $ne: false } };
+        if (ticketType.quantityLimit != null) filter.$expr = { $lt: ['$quantitySold', '$quantityLimit'] };
+        const reservation = await TicketType.findOneAndUpdate(filter, { $inc: { quantitySold: 1 } });
+        if (!reservation) throw new Error('Loại vé đã hết chỗ');
+        reserved = true;
         const attendee = await Attendee.create(attendeeData);
+        createdAttendee = attendee;
         existingEmailSet.add(email);
+        await Event.findByIdAndUpdate(eventId, { $inc: { 'stats.totalRegistered': 1, 'stats.totalCheckedIn': checkedIn ? 1 : 0 } });
+        statsUpdated = true;
+        if (checkedIn) await CheckInLog.create({ eventId, attendeeId: attendee._id, result: 'success', method: 'manual', gate: gate || undefined, serverReceivedAt: checkInAt, createdAt: checkInAt });
         const { qrSecret, ...safe } = attendee.toObject();
         results.push(safe);
       } catch (err) {
+        if (createdAttendee) {
+          await CheckInLog.deleteMany({ attendeeId: createdAttendee._id });
+          await Attendee.deleteOne({ _id: createdAttendee._id });
+          existingEmailSet.delete(email);
+        }
+        if (statsUpdated) await Event.findByIdAndUpdate(eventId, { $inc: { 'stats.totalRegistered': -1, 'stats.totalCheckedIn': checkedIn ? -1 : 0 } });
+        if (reserved) await TicketType.findByIdAndUpdate(ticketTypeId, { $inc: { quantitySold: -1 } });
         if (err.code === 11000) {
           errors.push({ row: rowNum, error: 'Email đã tồn tại trong event (race condition)', data: row });
         } else {

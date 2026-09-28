@@ -9,7 +9,7 @@ const createTicketTypeSchema = z.object({
     .regex(/^[a-fA-F0-9]{24}$/, 'eventId phải là MongoDB ObjectId hợp lệ (24 ký tự hex)'),
   name: z.string().trim().min(1, 'Tên loại vé không được để trống'),
   quantityLimit: z.number().positive('Số lượng tối đa phải > 0').optional(),
-  price: z.number().min(0, 'Giá không được âm').optional(),
+  price: z.number().refine(value => value === 0, 'Hiện chỉ hỗ trợ vé miễn phí; chưa tích hợp thanh toán').optional(),
   description: z.string().trim().optional(),
   perks: z.array(z.string().trim()).optional(),
   allowedSessions: z.array(z.string()).optional()

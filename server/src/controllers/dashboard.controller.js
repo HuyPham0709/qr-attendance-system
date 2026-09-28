@@ -2,6 +2,7 @@ const Event = require('../models/Event.model');
 const Attendee = require('../models/Attendee.model');
 const Organization = require('../models/Organization.model');
 const CheckInLog = require('../models/CheckInLog.model');
+const mongoose = require('mongoose');
 const { ok, fail } = require('../utils/apiResponse');
 const { authenticate, authorize } = require('../middlewares/auth.middleware');
 
@@ -17,7 +18,17 @@ async function getOrganizerStats(req, res, next) {
       return fail(res, 404, 'Không tìm thấy tổ chức', 'ORGANIZATION_NOT_FOUND');
     }
 
-    const orgEvents = await Event.find({ organizationId: orgId, status: { $ne: 'cancelled' } }).distinct('_id');
+    const requestedEventId = req.query.eventId;
+    if (requestedEventId && !mongoose.Types.ObjectId.isValid(requestedEventId)) {
+      return fail(res, 400, 'Event ID không hợp lệ', 'INVALID_ID');
+    }
+    if (requestedEventId) {
+      const allowed = await Event.exists({ _id: requestedEventId, organizationId: orgId, status: { $ne: 'cancelled' } });
+      if (!allowed) return fail(res, 403, 'Bạn không có quyền xem sự kiện này', 'FORBIDDEN');
+    }
+    const orgEvents = requestedEventId
+      ? [new mongoose.Types.ObjectId(requestedEventId)]
+      : await Event.find({ organizationId: orgId, status: { $ne: 'cancelled' } }).distinct('_id');
 
     const [
       totalRegistered,
@@ -36,11 +47,12 @@ async function getOrganizerStats(req, res, next) {
         .lean()
     ]);
 
-    const attendanceRate = totalRegistered > 0 ? ((totalCheckedIn / totalRegistered) * 100).toFixed(1) : 0;
+    const totalAttendees = totalRegistered + totalCheckedIn;
+    const attendanceRate = totalAttendees > 0 ? ((totalCheckedIn / totalAttendees) * 100).toFixed(1) : '0.0';
 
     return ok(res, {
       organizationName: org.name,
-      totalRegistered,
+      totalRegistered: totalAttendees,
       totalCheckedIn,
       attendanceRate: `${attendanceRate}%`,
       revokedCount: totalRevoked,

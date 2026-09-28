@@ -60,6 +60,8 @@ export interface ApiEvent {
   slug?: string;
   description?: string;
   banner?: string;
+  /** URL video mp4 trực tiếp cho hero — optional, event cũ không có field này vẫn hoạt động bình thường */
+  videoUrl?: string;
   gallery: string[];
   highlights: string[];
   agenda: ApiEventAgendaItem[];
@@ -74,6 +76,12 @@ export interface ApiEvent {
   endAt: string;
   status: 'draft' | 'published' | 'ongoing' | 'completed' | 'cancelled';
   stats: { totalRegistered: number; totalCheckedIn: number };
+}
+
+/** Response của GET /api/events (danh sách nhiều sự kiện — dùng cho trang chủ) */
+export interface ApiEventListResponse {
+  data: ApiEvent[];
+  pagination: { page: number; limit: number; total: number; pages: number };
 }
 
 export interface ApiTicketType {

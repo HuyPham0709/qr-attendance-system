@@ -22,8 +22,8 @@ export interface SystemStats {
   activeOrgs: number;
 }
 
-export async function getOrganizerStats(): Promise<DashboardStats> {
-  return get<DashboardStats>('/api/dashboard/stats');
+export async function getOrganizerStats(eventId?: string): Promise<DashboardStats> {
+  return get<DashboardStats>(`/api/dashboard/stats${eventId ? `?eventId=${encodeURIComponent(eventId)}` : ''}`);
 }
 
 export async function getSystemStats(): Promise<SystemStats> {

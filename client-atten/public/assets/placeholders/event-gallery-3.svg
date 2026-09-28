@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600">
+  <rect width="800" height="600" fill="#14211D" />
+  <rect x="40" y="40" width="720" height="520" rx="12" fill="#192C25" stroke="#253D33" stroke-width="2" />
+  <circle cx="400" cy="240" r="70" fill="#6B8A7D" fill-opacity="0.2" />
+  <text x="400" y="250" fill="#FFFDF7" font-family="Space Mono, monospace" font-size="32" font-weight="700" text-anchor="middle">NETWORK</text>
+  <text x="400" y="360" fill="#FFFDF7" font-family="Plus Jakarta Sans, sans-serif" font-size="22" font-weight="700" text-anchor="middle">Networking Tiệc Tối Giao Lưu</text>
+  <text x="400" y="395" fill="#8EA399" font-family="Plus Jakarta Sans, sans-serif" font-size="14" text-anchor="middle">Kết nối kỹ sư, diễn giả và nhà đầu tư</text>
+</svg>

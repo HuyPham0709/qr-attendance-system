@@ -3,23 +3,23 @@ import { Input } from '../components/ui/Input'
 import { Button } from '../components/ui/Button'
 import { Modal } from '../components/ui/Modal'
 import { loginApi, verify2FAApi, setup2FAApi, confirmSetup2FAApi, AuthUser } from '../services/authService'
+import {
+  QrCode,
+  ShieldCheck,
+  Broadcast,
+  CheckCircle,
+  Eye,
+  EyeSlash,
+  ArrowRight,
+  IdentificationCard,
+  LockKey,
+  UsersThree
+} from '@phosphor-icons/react'
 
 interface LoginScreenProps {
   onLogin: (user: AuthUser) => void
 }
 
-// Trước đây có 1 nút chọn "Super Admin / Organizer / Scanner Staff" ở màn
-// login, và toàn bộ logic (có bắt 2FA hay không, vào giao diện gì) đều
-// dựa vào role người dùng TỰ BẤM — trong khi role thật lại do server trả
-// về sau khi xác thực email/password. Hai giá trị này có thể lệch nhau
-// (vd tài khoản thật là Organizer nhưng người dùng lỡ bấm "Scanner
-// Staff"), nên FE luôn tin role thật từ server, KHÔNG có bước chọn role
-// thủ công nữa.
-//
-// App này (client-admin) chỉ dành cho Super Admin và Organizer theo đúng
-// kiến trúc trong tài liệu spec (mục 3 — Scanner Staff dùng app riêng
-// client-scanner, offline-first). Nếu tài khoản đăng nhập vào đây có
-// role scanner_staff, chặn lại và hướng dẫn dùng đúng app.
 type Step = 'credentials' | '2fa-verify' | '2fa-setup'
 
 export function LoginScreen({ onLogin }: LoginScreenProps) {
@@ -32,16 +32,12 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
   const [step, setStep] = useState<Step>('credentials')
   const [pendingToken, setPendingToken] = useState('')
   const [code, setCode] = useState('')
-
-  // Chỉ dùng ở bước setup 2FA lần đầu (hiện QR để quét bằng Google
-  // Authenticator/Authy...). secret text là fallback để gõ tay nếu máy
-  // không quét được QR — hành vi chuẩn của mọi app 2FA ngoài đời.
   const [qrCodeDataUrl, setQrCodeDataUrl] = useState('')
   const [manualSecret, setManualSecret] = useState('')
 
   function handleAuthUser(user: AuthUser) {
     if (user.role === 'scanner_staff') {
-      setError('Tài khoản Scanner Staff không đăng nhập ở đây — vui lòng dùng app Scanner (client-scanner) dành riêng cho quét QR.')
+      setError('Tài khoản Nhân viên Soát vé vui lòng dùng app Scanner (cổng 5174) dành riêng cho thiết bị kiểm soát.')
       setStep('credentials')
       setCode('')
       return
@@ -52,7 +48,7 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
   async function handleLogin() {
     setError('')
     if (!email || !password) {
-      setError('Email and password are required.')
+      setError('Vui lòng nhập đầy đủ Email và Mật khẩu.')
       return
     }
 
@@ -71,8 +67,6 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
         return
       }
 
-      // requires2FASetup: tài khoản super_admin bắt buộc phải có 2FA
-      // (mục 1.1 spec) nhưng chưa từng setup — khởi tạo QR ngay.
       setPendingToken(result.pendingToken)
       const setupData = await setup2FAApi(result.pendingToken)
       setQrCodeDataUrl(setupData.qrCodeDataUrl)
@@ -88,7 +82,7 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
   async function handleVerify2FA() {
     setError('')
     if (code.length !== 6) {
-      setError('Nhập đủ 6 chữ số từ app xác thực.')
+      setError('Nhập đủ 6 chữ số từ ứng dụng xác thực.')
       return
     }
     setLoading(true)
@@ -96,19 +90,17 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
       const { user } = await verify2FAApi(pendingToken, code)
       handleAuthUser(user)
     } catch (err: any) {
-      // Mã TOTP thật đổi mỗi 30 giây — nhắc người dùng lấy đúng mã hiện
-      // tại thay vì mã cũ đã hết hạn trên màn hình app xác thực.
-      setError(err.message || 'Mã xác thực không đúng hoặc đã hết hạn.')
+      setError(err.message || 'Mã xác thực không chính xác hoặc đã hết hạn.')
       setCode('')
     } finally {
       setLoading(false)
     }
   }
 
-  async function handleConfirmSetup2FA() {
+  async function handleConfirm2FASetup() {
     setError('')
     if (code.length !== 6) {
-      setError('Nhập đủ 6 chữ số từ app xác thực.')
+      setError('Nhập đủ 6 chữ số từ ứng dụng xác thực.')
       return
     }
     setLoading(true)
@@ -123,97 +115,130 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
     }
   }
 
+  const fillDemo = (demoEmail: string) => {
+    setEmail(demoEmail)
+    setPassword('123456')
+    setError('')
+  }
+
   return (
-    <div className="min-h-screen flex bg-slate-50">
-      {/* Left Hero Section */}
-      <div className="hidden lg:flex w-1/2 bg-slate-800 flex-col justify-between p-12 relative overflow-hidden">
+    <div className="min-h-screen flex bg-[#F4F1E8] text-[#14211D]">
+      {/* Left Operations Venue Board */}
+      <div className="hidden lg:flex w-5/12 bg-[#14211D] text-[#FFFDF7] flex-col justify-between p-12 relative overflow-hidden border-r border-[#20332D]">
+        {/* Subtle venue grid background */}
         <div
-          className="absolute inset-0 opacity-5"
+          className="absolute inset-0 opacity-4"
           style={{
-            backgroundImage: 'radial-gradient(circle at 20px 20px, white 1px, transparent 0)',
-            backgroundSize: '40px 40px',
+            backgroundImage: 'linear-gradient(#C7F36B 1px, transparent 1px), linear-gradient(to right, #C7F36B 1px, transparent 1px)',
+            backgroundSize: '32px 32px'
           }}
         />
+
         <div className="relative z-10">
-          <div className="flex items-center gap-3 mb-16">
-            <div className="w-10 h-10 rounded-xl bg-emerald-500 flex items-center justify-center shadow-lg shadow-emerald-500/30">
-              <svg className="w-6 h-6 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <rect x="3" y="3" width="6" height="6" rx="1" />
-                <rect x="15" y="3" width="6" height="6" rx="1" />
-                <rect x="3" y="15" width="6" height="6" rx="1" />
-                <path d="M21 15h-3v3M21 21h-3M18 15v6M15 21v-3" />
-              </svg>
+          <div className="flex items-center gap-3 mb-10">
+            <div className="w-10 h-10 rounded-lg bg-[#FF5A36] text-white flex items-center justify-center shadow-md">
+              <QrCode size={24} weight="bold" />
             </div>
             <div>
-              <div className="text-white font-bold text-lg">QR Attend</div>
-              <div className="text-slate-400 text-xs">Event Attendance Platform</div>
+              <div className="text-white font-bold text-lg tracking-tight flex items-center gap-2">
+                VENUE DESK
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#C7F36B] text-[#14211D] font-extrabold uppercase">
+                  v2.0
+                </span>
+              </div>
+              <div className="text-[#8E9893] text-xs font-mono">Event Control Room System</div>
             </div>
           </div>
 
-          <div className="space-y-6">
-            <div className="bg-white/5 border border-white/10 rounded-2xl p-8 backdrop-blur-sm">
-              <div className="grid grid-cols-3 gap-4 mb-6">
-                {[...Array(9)].map((_, i) => (
-                  <div
-                    key={i}
-                    className={`h-12 rounded-lg ${i % 3 === 1 ? 'bg-emerald-500/30' : 'bg-white/10'} flex items-center justify-center`}
-                  >
-                    {i === 4 && <div className="w-6 h-6 bg-emerald-500 rounded" />}
-                  </div>
-                ))}
-              </div>
-              <div className="flex items-center gap-3 p-3 bg-emerald-500/10 border border-emerald-500/20 rounded-xl">
-                <div className="w-8 h-8 bg-emerald-500 rounded-full flex items-center justify-center text-white text-sm font-bold">
-                  ✓
-                </div>
+          {/* Operational Shift & Gate Board */}
+          <div className="space-y-4 mb-8">
+            <div className="text-[11px] font-mono uppercase tracking-widest text-[#8E9893] flex items-center gap-2">
+              <Broadcast size={14} className="text-[#C7F36B]" />
+              Bảng Giám Sát Vận Hành Thực Địa
+            </div>
+
+            <div className="bg-[#1E2E29] border border-[#2B4039] rounded-xl p-5 space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-[#2B4039]">
                 <div>
-                  <div className="text-white text-sm font-semibold">Secure check-in workspace</div>
-                  <div className="text-slate-400 text-xs">Live data appears after sign-in</div>
+                  <div className="text-xs text-[#8E9893] uppercase font-mono">Trạng thái mã hóa QR</div>
+                  <div className="text-sm font-semibold text-[#FFFDF7]">AES-256-GCM + HMAC-SHA256</div>
                 </div>
-                <div className="ml-auto text-emerald-400 text-xs font-mono">LIVE</div>
+                <span className="px-2 py-1 rounded text-[11px] font-mono bg-[#EAF6F0]/15 text-[#C7F36B] border border-[#C7F36B]/30 flex items-center gap-1">
+                  <CheckCircle size={13} weight="fill" /> Active
+                </span>
+              </div>
+
+              <div className="space-y-2 text-xs">
+                <div className="flex items-center justify-between py-1 border-b border-[#2B4039]/60">
+                  <span className="text-[#8E9893] font-mono">Cổng 01 (Gate A - VIP)</span>
+                  <span className="text-[#FFFDF7] font-semibold flex items-center gap-1.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#C7F36B]" /> Sẵn sàng soát vé
+                  </span>
+                </div>
+                <div className="flex items-center justify-between py-1 border-b border-[#2B4039]/60">
+                  <span className="text-[#8E9893] font-mono">Cổng 02 (Gate B - Khán giả)</span>
+                  <span className="text-[#FFFDF7] font-semibold flex items-center gap-1.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#C7F36B]" /> Sẵn sàng soát vé
+                  </span>
+                </div>
+                <div className="flex items-center justify-between py-1">
+                  <span className="text-[#8E9893] font-mono">Hàng đợi Ngoại tuyến (Offline Queue)</span>
+                  <span className="text-[#C7F36B] font-mono">IndexedDB v2 · Auto Sync</span>
+                </div>
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-3">
-              {[
-                { label: 'Registered', n: '--' },
-                { label: 'Checked-in', n: '--' },
-                { label: 'Rate', n: '--' },
-              ].map(s => (
-                <div key={s.label} className="bg-white/5 border border-white/10 rounded-xl p-3 text-center">
-                  <div className="text-white font-bold text-lg">{s.n}</div>
-                  <div className="text-slate-400 text-xs">{s.label}</div>
-                </div>
-              ))}
+            <div className="grid grid-cols-2 gap-3">
+              <div className="bg-[#1E2E29]/60 border border-[#2B4039] rounded-lg p-3">
+                <div className="text-[10px] font-mono uppercase text-[#8E9893]">Phân quyền truy cập</div>
+                <div className="text-xs font-semibold text-[#FFFDF7] mt-0.5">Super Admin &amp; Organizer</div>
+              </div>
+              <div className="bg-[#1E2E29]/60 border border-[#2B4039] rounded-lg p-3">
+                <div className="text-[10px] font-mono uppercase text-[#8E9893]">Bảo mật phiên</div>
+                <div className="text-xs font-semibold text-[#C7F36B] mt-0.5">HttpOnly Cookie + JWT</div>
+              </div>
             </div>
           </div>
         </div>
 
-        <div className="relative z-10">
-          <p className="text-slate-400 text-sm">&quot;Real-time QR attendance — zero friction, full audit trail.&quot;</p>
+        <div className="relative z-10 text-[#8E9893] text-xs font-mono border-t border-[#20332D] pt-4 flex items-center justify-between">
+          <span>Venue Signal Protocol</span>
+          <span>Security Hardened · 2026</span>
         </div>
       </div>
 
-      {/* Right Form Section */}
-      <div className="flex-1 flex items-center justify-center p-8">
-        <div className="w-full max-w-sm">
-          <div className="mb-8">
-            <h1 className="text-2xl font-bold text-slate-900">Welcome back</h1>
-            <p className="text-slate-500 text-sm mt-1">
-              Sign in to your admin account · dành cho Super Admin &amp; Organizer
+      {/* Right Login Form */}
+      <div className="flex-1 flex items-center justify-center p-6 sm:p-12">
+        <div className="w-full max-w-md bg-[#FFFDF7] border border-[#E2DDD0] rounded-2xl p-8 shadow-sm">
+          <div className="mb-6">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#F4F1E8] text-[#48534E] text-xs font-mono font-medium mb-3 border border-[#E2DDD0]">
+              <LockKey size={14} className="text-[#FF5A36]" />
+              BÀN ĐIỀU HÀNH HỆ THỐNG
+            </div>
+            <h1 className="text-2xl font-black text-[#14211D] tracking-tight">Đăng nhập Quản trị</h1>
+            <p className="text-sm text-[#48534E] mt-1">
+              Truy cập trung tâm giám sát soát vé và điều phối người tham dự.
             </p>
           </div>
 
-          <form onSubmit={(e) => { e.preventDefault(); handleLogin(); }} className="space-y-4">
+          {error && (
+            <div className="mb-5 p-3.5 bg-[#FCEEEE] border border-[#C63D3D]/30 rounded-lg text-xs text-[#C63D3D] font-medium flex items-start gap-2 leading-relaxed">
+              <span className="font-bold shrink-0 mt-0.5">✕</span>
+              <span>{error}</span>
+            </div>
+          )}
+
+          <form onSubmit={e => { e.preventDefault(); handleLogin() }} className="space-y-4">
             <Input
-              label="Email Address"
+              label="Địa chỉ Email"
               type="email"
-              placeholder="admin@qrattend.io"
+              placeholder="admin@demo.com"
               value={email}
               onChange={setEmail}
             />
+
             <Input
-              label="Password"
+              label="Mật khẩu"
               type={showPw ? 'text' : 'password'}
               placeholder="••••••••"
               value={password}
@@ -222,146 +247,112 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
                 <button
                   type="button"
                   onClick={() => setShowPw(p => !p)}
-                  className="hover:text-slate-600 transition-colors"
+                  aria-label="Hiện mật khẩu"
+                  className="hover:text-[#14211D] transition-colors cursor-pointer"
                 >
-                  {showPw ? (
-                    <svg className="w-4 h-4" viewBox="0 0 20 20" fill="currentColor">
-                      <path d="M10 12a2 2 0 100-4 2 2 0 000 4z" />
-                      <path
-                        fillRule="evenodd"
-                        d="M.458 10C1.732 5.943 5.522 3 10 3s8.268 2.943 9.542 7c-1.274 4.057-5.064 7-9.542 7S1.732 14.057.458 10zM14 10a4 4 0 11-8 0 4 4 0 018 0z"
-                        clipRule="evenodd"
-                      />
-                    </svg>
-                  ) : (
-                    <svg className="w-4 h-4" viewBox="0 0 20 20" fill="currentColor">
-                      <path
-                        fillRule="evenodd"
-                        d="M3.707 2.293a1 1 0 00-1.414 1.414l14 14a1 1 0 001.414-1.414l-1.473-1.473A10.014 10.014 0 0019.542 10C18.268 5.943 14.478 3 10 3a9.958 9.958 0 00-4.512 1.074l-1.78-1.781zm4.261 4.26l1.514 1.515a2.003 2.003 0 012.45 2.45l1.514 1.514a4 4 0 00-5.478-5.478z"
-                        clipRule="evenodd"
-                      />
-                      <path d="M12.454 16.697L9.75 13.992a4 4 0 01-3.742-3.741L2.335 6.578A9.98 9.98 0 00.458 10c1.274 4.057 5.064 7 9.542 7 .847 0 1.669-.105 2.454-.303z" />
-                    </svg>
-                  )}
+                  {showPw ? <EyeSlash size={16} /> : <Eye size={16} />}
                 </button>
               }
             />
 
-            <div className="flex items-center justify-between">
-              <label className="flex items-center gap-2 text-sm text-slate-600 cursor-pointer">
-                <input type="checkbox" className="rounded border-slate-300 text-emerald-500" />
-                Remember me
-              </label>
-              <button type="button" className="text-sm text-emerald-600 hover:text-emerald-700 font-medium">
-                Forgot password?
+            <Button
+              type="submit"
+              variant="primary"
+              size="lg"
+              disabled={loading}
+              className="w-full mt-2 font-bold"
+            >
+              {loading ? 'Đang xác thực...' : 'Đăng Nhập Vào Bàn Điều Hành'}
+            </Button>
+          </form>
+
+          {/* Quick Demo Fill Buttons */}
+          <div className="mt-6 pt-5 border-t border-[#E2DDD0]">
+            <div className="text-[11px] font-mono uppercase text-[#8E9893] mb-2.5">
+              Tài khoản thử nghiệm nhanh (Mật khẩu: 123456):
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => fillDemo('admin@demo.com')}
+                className="px-2.5 py-1.5 text-xs text-left rounded-md border border-[#E2DDD0] bg-[#F4F1E8] hover:bg-[#ECE8DD] text-[#14211D] font-medium transition-colors cursor-pointer"
+              >
+                <span className="font-bold block">Super Admin</span>
+                <span className="text-[10px] text-[#8E9893] font-mono">admin@demo.com</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => fillDemo('organizer@demo.com')}
+                className="px-2.5 py-1.5 text-xs text-left rounded-md border border-[#E2DDD0] bg-[#F4F1E8] hover:bg-[#ECE8DD] text-[#14211D] font-medium transition-colors cursor-pointer"
+              >
+                <span className="font-bold block">Ban Tổ Chức</span>
+                <span className="text-[10px] text-[#8E9893] font-mono">organizer@demo.com</span>
               </button>
             </div>
-
-            {error && (
-              <div className="flex items-center gap-2 p-3 bg-red-50 border border-red-200 rounded-lg">
-                <svg className="w-4 h-4 text-red-500 shrink-0" viewBox="0 0 20 20" fill="currentColor">
-                  <path
-                    fillRule="evenodd"
-                    d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z"
-                    clipRule="evenodd"
-                  />
-                </svg>
-                <p className="text-xs text-red-600">{error}</p>
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full bg-emerald-500 hover:bg-emerald-600 disabled:opacity-60 text-white font-semibold py-3 rounded-xl transition-all duration-200 flex items-center justify-center gap-2 shadow-md shadow-emerald-500/20 cursor-pointer"
-            >
-              {loading ? (
-                <>
-                  <svg className="w-4 h-4 animate-spin" viewBox="0 0 24 24" fill="none">
-                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-                  </svg>
-                  Authenticating…
-                </>
-              ) : (
-                'Sign In'
-              )}
-            </button>
-          </form>
+          </div>
         </div>
       </div>
 
-      {/* 2FA Verification Modal — tài khoản Super Admin đã bật 2FA từ trước */}
-      <Modal open={step === '2fa-verify'} onClose={() => setStep('credentials')} title="Two-Factor Authentication">
+      {/* 2FA Verification Modal */}
+      <Modal
+        open={step === '2fa-verify'}
+        onClose={() => setStep('credentials')}
+        title="Xác thực 2 Bước (2FA)"
+      >
         <div className="space-y-4">
-          <div className="flex items-center gap-3 p-3 bg-amber-50 border border-amber-200 rounded-lg">
-            <span className="text-amber-500">🔐</span>
-            <p className="text-xs text-amber-800">
-              Super Admin access requires 2FA verification. Enter the current 6-digit code from your
-              authenticator app (Google Authenticator, Authy...). It changes every 30 seconds.
-            </p>
-          </div>
-          <Input
-            label="Authentication Code"
-            placeholder="000000"
+          <p className="text-sm text-[#48534E]">
+            Nhập mã 6 chữ số từ ứng dụng xác thực (Google Authenticator / Authy):
+          </p>
+          <input
             type="text"
+            maxLength={6}
             value={code}
-            onChange={c => {
-              setCode(c.replace(/\D/g, '').slice(0, 6))
-              setError('')
-            }}
+            onChange={e => setCode(e.target.value.replace(/\D/g, ''))}
+            placeholder="000000"
+            className="w-full text-center text-2xl tracking-[0.5em] font-mono py-3 border border-[#E2DDD0] rounded-lg bg-[#FFFDF7] outline-none focus:border-[#FF5A36]"
           />
-          {error && <p className="text-xs text-red-500">{error}</p>}
-          <div className="flex gap-2 pt-1">
-            <Button variant="secondary" onClick={() => { setStep('credentials'); setCode('') }} className="flex-1">
-              Cancel
+          <div className="flex gap-2 pt-2">
+            <Button variant="secondary" onClick={() => setStep('credentials')} className="flex-1">
+              Quay lại
             </Button>
-            <Button variant="primary" onClick={handleVerify2FA} className="flex-1">
-              Verify &amp; Sign In
+            <Button variant="primary" onClick={handleVerify2FA} disabled={loading || code.length !== 6} className="flex-1">
+              {loading ? 'Đang kiểm tra...' : 'Xác Nhận'}
             </Button>
           </div>
         </div>
       </Modal>
 
-      {/* 2FA Setup Modal — lần đầu tiên tài khoản Super Admin đăng nhập, bắt buộc bật 2FA */}
-      <Modal open={step === '2fa-setup'} onClose={() => setStep('credentials')} title="Set up Two-Factor Authentication">
-        <div className="space-y-4">
-          <div className="flex items-center gap-3 p-3 bg-amber-50 border border-amber-200 rounded-lg">
-            <span className="text-amber-500">🔐</span>
-            <p className="text-xs text-amber-800">
-              Super Admin accounts require 2FA. Scan this QR with Google Authenticator, Authy, or any TOTP
-              app, then enter the code it shows to finish setup.
-            </p>
-          </div>
+      {/* 2FA Setup Modal */}
+      <Modal
+        open={step === '2fa-setup'}
+        onClose={() => setStep('credentials')}
+        title="Thiết Lập Xác Thực 2 Bước (2FA)"
+      >
+        <div className="space-y-4 text-center">
+          <p className="text-sm text-[#48534E]">
+            Tài khoản quản trị yêu cầu bật 2FA. Vui lòng quét mã QR dưới đây bằng Google Authenticator:
+          </p>
           {qrCodeDataUrl && (
-            <div className="flex justify-center">
-              <img src={qrCodeDataUrl} alt="2FA QR code" className="w-40 h-40 rounded-lg border border-slate-200" />
+            <div className="flex justify-center p-3 bg-white border border-[#E2DDD0] rounded-lg inline-block mx-auto">
+              <img src={qrCodeDataUrl} alt="2FA QR Code" className="w-44 h-44" />
             </div>
           )}
           {manualSecret && (
-            <p className="text-[11px] text-slate-500 text-center break-all">
-              Can&apos;t scan? Enter manually: <span className="font-mono">{manualSecret}</span>
-            </p>
+            <div className="text-xs font-mono p-2 bg-[#F4F1E8] rounded border border-[#E2DDD0] text-[#14211D]">
+              Khóa dự phòng: {manualSecret}
+            </div>
           )}
-          <Input
-            label="Authentication Code"
-            placeholder="000000"
+          <input
             type="text"
+            maxLength={6}
             value={code}
-            onChange={c => {
-              setCode(c.replace(/\D/g, '').slice(0, 6))
-              setError('')
-            }}
+            onChange={e => setCode(e.target.value.replace(/\D/g, ''))}
+            placeholder="Nhập mã 6 số từ app"
+            className="w-full text-center text-xl tracking-widest font-mono py-2.5 border border-[#E2DDD0] rounded-lg bg-[#FFFDF7] outline-none focus:border-[#FF5A36]"
           />
-          {error && <p className="text-xs text-red-500">{error}</p>}
-          <div className="flex gap-2 pt-1">
-            <Button variant="secondary" onClick={() => { setStep('credentials'); setCode('') }} className="flex-1">
-              Cancel
-            </Button>
-            <Button variant="primary" onClick={handleConfirmSetup2FA} className="flex-1">
-              Confirm &amp; Sign In
-            </Button>
-          </div>
+          <Button variant="primary" onClick={handleConfirm2FASetup} disabled={loading || code.length !== 6} className="w-full font-bold">
+            Hoàn Tất Kích Hoạt 2FA
+          </Button>
         </div>
       </Modal>
     </div>

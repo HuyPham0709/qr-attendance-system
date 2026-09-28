@@ -1,11 +1,23 @@
 import React, { useState, useEffect } from 'react'
-import { StatusBadge } from '../components/ui/Badges'
-import { StatusBadgeType } from '../types'
+import { StatusBadge, EventStatusBadge } from '../components/ui/Badges'
 import { AuthUser } from '../services/authService'
 import { isSuperAdmin } from '../utils/rbac'
 import { getOrganizerStats, getSystemStats } from '../services/dashboardService'
 import { listEvents } from '../services/eventService'
 import { CheckinUpdate, joinEvent } from '../services/socketService'
+import {
+  Gauge,
+  UsersThree,
+  CheckCircle,
+  Clock,
+  WarningCircle,
+  Broadcast,
+  Buildings,
+  CalendarBlank,
+  ShieldCheck,
+  TrendUp,
+  MapPin
+} from '@phosphor-icons/react'
 
 interface DashboardScreenProps {
   user: AuthUser
@@ -14,6 +26,7 @@ interface DashboardScreenProps {
 export function DashboardScreen({ user }: DashboardScreenProps) {
   const [stats, setStats] = useState<any>(null)
   const [events, setEvents] = useState<any[]>([])
+  const [selectedEventId, setSelectedEventId] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
@@ -24,16 +37,17 @@ export function DashboardScreen({ user }: DashboardScreenProps) {
 
     const fetchData = async () => {
       try {
-        const [data, eventsRes] = await Promise.all([
-          isSuperAdmin(user) ? getSystemStats() : getOrganizerStats(),
-          listEvents({ limit: 100 })
-        ])
+        const eventsRes = await listEvents({ limit: 100 })
+        const availableEvents = (eventsRes.data || []).filter(event => event.status !== 'cancelled')
+        const firstEventId = availableEvents[0]?._id || ''
+        const data = isSuperAdmin(user) ? await getSystemStats() : firstEventId ? await getOrganizerStats(firstEventId) : null
         if (!cancelled) {
           setStats(data)
-          setEvents(eventsRes.data || [])
+          setEvents(isSuperAdmin(user) ? eventsRes.data || [] : availableEvents)
+          setSelectedEventId(firstEventId)
         }
       } catch (err: any) {
-        if (!cancelled) setError(err.message || 'Không thể tải dữ liệu dashboard')
+        if (!cancelled) setError(err.message || 'Không thể tải dữ liệu điều hành')
       } finally {
         if (!cancelled) setLoading(false)
       }
@@ -43,28 +57,45 @@ export function DashboardScreen({ user }: DashboardScreenProps) {
     return () => { cancelled = true }
   }, [user])
 
+  useEffect(() => {
+    if (isSuperAdmin(user) || !selectedEventId) return
+    let cancelled = false
+    setLoading(true)
+    getOrganizerStats(selectedEventId)
+      .then(data => { if (!cancelled) { setStats(data); setError('') } })
+      .catch((err: Error) => { if (!cancelled) setError(err.message || 'Không thể tải dữ liệu sự kiện') })
+      .finally(() => { if (!cancelled) setLoading(false) })
+    return () => { cancelled = true }
+  }, [selectedEventId, user])
+
   if (loading) {
     return (
-      <div className="p-6 flex items-center justify-center h-full">
-        <div className="text-sm text-slate-500">Đang tải dữ liệu...</div>
+      <div className="p-8 flex items-center justify-center min-h-[400px]">
+        <div className="text-xs text-[#8E9893] font-mono flex items-center gap-2">
+          <span className="w-2 h-2 rounded-full bg-[#FF5A36] animate-ping" />
+          Đang kết nối trung tâm điều hành...
+        </div>
       </div>
     )
   }
 
   if (error) {
     return (
-      <div className="p-6 flex items-center justify-center h-full">
-        <div className="text-sm text-red-500">{error}</div>
+      <div className="p-8 flex items-center justify-center min-h-[400px]">
+        <div className="text-xs text-[#C63D3D] font-mono bg-[#FCEEEE] p-4 rounded-xl border border-[#C63D3D]/30 max-w-md text-center">
+          {error}
+        </div>
       </div>
     )
   }
 
+  if (!stats && events.length === 0 && !isSuperAdmin(user)) return <div className="p-8 text-sm">Chưa có sự kiện để điều phối.</div>
   if (!stats) return null
 
   if (isSuperAdmin(user)) {
     return <SystemOverviewDashboard stats={stats} events={events} />
   }
-  return <OrganizerDashboard user={user} stats={stats} events={events} />
+  return <OrganizerDashboard user={user} stats={stats} events={events} selectedEventId={selectedEventId} onSelectEvent={setSelectedEventId} />
 }
 
 function SystemOverviewDashboard({ stats, events }: { stats: any; events: any[] }) {
@@ -72,71 +103,103 @@ function SystemOverviewDashboard({ stats, events }: { stats: any; events: any[] 
   const pendingOrgs = stats.pendingOrgs || 0
   const lockedOrgs = stats.lockedOrgs || 0
 
-  const statCards = [
-    { label: 'Organizations', value: String(stats.totalOrgs || 0), sub: `${activeOrgs} active`, icon: '🏢', color: 'text-blue-600', bg: 'bg-blue-50', border: 'border-blue-100' },
-    { label: 'Total Events (system)', value: String(stats.totalEvents || 0), sub: 'across all organizations', icon: '📅', color: 'text-violet-600', bg: 'bg-violet-50', border: 'border-violet-100' },
-    { label: 'Pending Approval', value: String(pendingOrgs), sub: 'organizations awaiting review', icon: '⏳', color: 'text-amber-600', bg: 'bg-amber-50', border: 'border-amber-100' },
-    { label: 'Locked', value: String(lockedOrgs), sub: 'security / policy holds', icon: '🔒', color: 'text-red-600', bg: 'bg-red-50', border: 'border-red-100' },
-  ]
-
   return (
-    <div className="p-6 space-y-6">
-      <div>
-        <h1 className="text-xl font-bold text-slate-900">System Overview</h1>
-        <p className="text-sm text-slate-500">Platform-wide status · Super Admin</p>
-      </div>
-
-      <div className="grid grid-cols-4 gap-4">
-        {statCards.map(s => (
-          <div key={s.label} className={`bg-white rounded-2xl border ${s.border} p-5 shadow-sm hover:shadow-md transition-shadow`}>
-            <div className="flex items-start justify-between mb-4">
-              <div className={`w-10 h-10 ${s.bg} rounded-xl flex items-center justify-center text-lg`}>{s.icon}</div>
-            </div>
-            <div className="text-2xl font-bold text-slate-900 mb-1">{s.value}</div>
-            <div className="text-xs text-slate-500">{s.label}</div>
-            <div className={`mt-1 text-xs font-medium ${s.color}`}>{s.sub}</div>
+    <div className="p-6 space-y-6 max-w-7xl mx-auto">
+      {/* Header Bar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-[#E2DDD0]">
+        <div>
+          <div className="inline-flex items-center gap-1.5 text-xs font-mono font-bold text-[#FF5A36] uppercase tracking-wider mb-1">
+            <Gauge size={16} weight="bold" />
+            BÀN GIÁM SÁT HỆ THỐNG
           </div>
-        ))}
+          <h1 className="text-2xl font-black text-[#14211D] tracking-tight">Tổng Quan Nền Tảng</h1>
+          <p className="text-xs text-[#8E9893] mt-0.5">
+            Giám sát vận hành toàn bộ tổ chức và sự kiện · Phân quyền Super Admin
+          </p>
+        </div>
       </div>
 
-      <div className="bg-white rounded-2xl border border-slate-100 p-5 shadow-sm">
-        <div className="flex items-center justify-between mb-4">
-          <div>
-            <h3 className="text-sm font-semibold text-slate-900">System Events</h3>
-            <p className="text-xs text-slate-400 mt-0.5">Total {stats.totalEvents || 0} events across all organizations</p>
+      {/* Operations Status Strip */}
+      <div className="bg-[#FFFDF7] border border-[#E2DDD0] rounded-xl shadow-xs overflow-hidden">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[#E2DDD0]">
+          <div className="p-5">
+            <div className="flex items-center justify-between text-[#8E9893] mb-2">
+              <span className="text-xs font-mono uppercase">Tổ chức đối tác</span>
+              <Buildings size={18} className="text-[#14211D]" />
+            </div>
+            <div className="text-3xl font-black text-[#14211D] font-mono">{stats.totalOrgs || 0}</div>
+            <div className="text-xs text-[#16845B] font-medium mt-1">
+              ● {activeOrgs} tổ chức đang hoạt động
+            </div>
+          </div>
+
+          <div className="p-5">
+            <div className="flex items-center justify-between text-[#8E9893] mb-2">
+              <span className="text-xs font-mono uppercase">Tổng số sự kiện</span>
+              <CalendarBlank size={18} className="text-[#FF5A36]" />
+            </div>
+            <div className="text-3xl font-black text-[#14211D] font-mono">{stats.totalEvents || 0}</div>
+            <div className="text-xs text-[#48534E] mt-1">Trên toàn bộ nền tảng</div>
+          </div>
+
+          <div className="p-5">
+            <div className="flex items-center justify-between text-[#8E9893] mb-2">
+              <span className="text-xs font-mono uppercase">Chờ phê duyệt</span>
+              <Clock size={18} className="text-[#C97812]" />
+            </div>
+            <div className="text-3xl font-black text-[#C97812] font-mono">{pendingOrgs}</div>
+            <div className="text-xs text-[#48534E] mt-1">Hồ sơ tổ chức cần duyệt</div>
+          </div>
+
+          <div className="p-5">
+            <div className="flex items-center justify-between text-[#8E9893] mb-2">
+              <span className="text-xs font-mono uppercase">Tạm khóa bảo mật</span>
+              <ShieldCheck size={18} className="text-[#C63D3D]" />
+            </div>
+            <div className="text-3xl font-black text-[#C63D3D] font-mono">{lockedOrgs}</div>
+            <div className="text-xs text-[#48534E] mt-1">Vi phạm chính sách soát vé</div>
           </div>
         </div>
+      </div>
+
+      {/* Events Table */}
+      <div className="bg-[#FFFDF7] rounded-xl border border-[#E2DDD0] shadow-xs overflow-hidden">
+        <div className="px-5 py-4 border-b border-[#E2DDD0] bg-[#F4F1E8] flex items-center justify-between">
+          <h3 className="text-sm font-bold text-[#14211D] uppercase font-mono tracking-wide">
+            Sự Kiện Toàn Nền Tảng ({events.length})
+          </h3>
+        </div>
+
         {events.length === 0 ? (
-          <div className="text-sm text-slate-500 text-center py-8">No events found.</div>
+          <div className="p-10 text-center text-xs text-[#8E9893] font-mono">Chưa có sự kiện nào.</div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-slate-100">
-                  {['Event', 'Status', 'Start / End', 'Location'].map(h => (
-                    <th key={h} className="py-2.5 text-left text-xs font-semibold text-slate-500 uppercase tracking-wide">{h}</th>
-                  ))}
+                <tr className="border-b border-[#E2DDD0] bg-[#FFFDF7] text-[#8E9893] font-mono uppercase text-[11px]">
+                  <th className="px-4 py-3">Tên sự kiện</th>
+                  <th className="px-4 py-3">Trạng thái</th>
+                  <th className="px-4 py-3">Thời gian</th>
+                  <th className="px-4 py-3">Địa điểm</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody className="divide-y divide-[#E2DDD0]">
                 {events.map((e: any) => {
-                  const statusMap: Record<string, string> = {
-                    draft: 'Draft', published: 'Published', ongoing: 'Ongoing',
-                    completed: 'Completed', cancelled: 'Cancelled'
-                  }
-                  const displayStatus = statusMap[e.status] || e.status
-                  const start = e.startAt ? new Date(e.startAt).toLocaleString('vi-VN') : '--'
-                  const end = e.endAt ? new Date(e.endAt).toLocaleString('vi-VN') : '--'
-                  const location = e.location?.address || '--'
+                  const start = e.startAt ? new Date(e.startAt).toLocaleString('vi-VN') : '—'
+                  const end = e.endAt ? new Date(e.endAt).toLocaleString('vi-VN') : '—'
                   return (
-                    <tr key={e._id} className="border-b border-slate-50 last:border-0">
-                      <td className="py-3 font-semibold text-slate-800">{e.name}</td>
-                      <td className="py-3 text-xs text-slate-500">{displayStatus}</td>
-                      <td className="py-3 text-xs text-slate-500 font-mono">
-                        <div>{start}</div>
-                        <div className="text-slate-400">{end}</div>
+                    <tr key={e._id} className="hover:bg-[#F4F1E8]/50 transition-colors">
+                      <td className="px-4 py-3.5 font-bold text-[#14211D]">{e.name}</td>
+                      <td className="px-4 py-3.5">
+                        <EventStatusBadge status={e.status} />
                       </td>
-                      <td className="py-3 text-xs text-slate-600 max-w-45 truncate">{location}</td>
+                      <td className="px-4 py-3.5 font-mono text-xs text-[#48534E]">
+                        <div>{start}</div>
+                        <div className="text-[#8E9893] text-[11px]">{end}</div>
+                      </td>
+                      <td className="px-4 py-3.5 text-[#48534E] max-w-xs truncate">
+                        {e.location?.address || '—'}
+                      </td>
                     </tr>
                   )
                 })}
@@ -149,97 +212,163 @@ function SystemOverviewDashboard({ stats, events }: { stats: any; events: any[] 
   )
 }
 
-function OrganizerDashboard({ user, stats, events }: { user: AuthUser; stats: any; events: any[] }) {
+function OrganizerDashboard({ user, stats, events, selectedEventId, onSelectEvent }: { user: AuthUser; stats: any; events: any[]; selectedEventId: string; onSelectEvent: (id: string) => void }) {
+  const [realtimeConnected, setRealtimeConnected] = useState(false)
   const [totalCheckedIn, setTotalCheckedIn] = useState(Number(stats.totalCheckedIn || 0))
   const [liveStream, setLiveStream] = useState<any[]>(stats.recentActivity || [])
-  const [selectedEventId, setSelectedEventId] = useState(events[0]?._id || '')
+  useEffect(() => {
+    setTotalCheckedIn(Number(stats.totalCheckedIn || 0))
+    setLiveStream(stats.recentActivity || [])
+  }, [stats])
 
   useEffect(() => {
     const eventId = selectedEventId
     if (!eventId) return
     const handleCheckin = (update: CheckinUpdate) => {
-      if (update.status === 'checked_in') setTotalCheckedIn(value => value + 1)
-      setLiveStream(current => [{
-        name: update.fullName,
-        time: new Date().toLocaleString('vi-VN'),
-        gate: update.gate || update.checkIn?.gate || '--',
-        status: update.status === 'checked_in' ? 'Checked-in' : update.status,
-      }, ...current].slice(0, 7))
+      if (update.status === 'checked_in') setTotalCheckedIn(v => v + 1)
+      setLiveStream(curr => [
+        {
+          name: update.fullName,
+          time: new Date().toLocaleTimeString('vi-VN'),
+          gate: update.gate || update.checkIn?.gate || 'Gate 01',
+          status: update.status === 'checked_in' ? 'Checked-in' : update.status,
+        },
+        ...curr,
+      ].slice(0, 8))
     }
-    return joinEvent(eventId, handleCheckin)
+    setRealtimeConnected(false)
+    return joinEvent(eventId, handleCheckin, setRealtimeConnected)
   }, [selectedEventId])
 
-  const statCards = [
-    { label: 'Total Registered', value: String(stats.totalRegistered || 0), sub: 'from database', icon: '👥', color: 'text-blue-600', bg: 'bg-blue-50', border: 'border-blue-100' },
-    { label: 'Total Checked-in', value: String(totalCheckedIn), sub: `attendance rate: ${stats.totalRegistered ? `${Math.round(totalCheckedIn / stats.totalRegistered * 100)}%` : '0%'}`, icon: '✅', color: 'text-emerald-600', bg: 'bg-emerald-50', border: 'border-emerald-100' },
-    { label: 'Attendance Rate', value: stats.totalRegistered ? `${Math.round(totalCheckedIn / stats.totalRegistered * 100)}%` : '0%', sub: 'updated by Socket.io', icon: '📈', color: 'text-violet-600', bg: 'bg-violet-50', border: 'border-violet-100' },
-    { label: 'Revoked / Issues', value: String(stats.revokedCount || 0), sub: 'revoked tickets', icon: '⚠️', color: 'text-red-600', bg: 'bg-red-50', border: 'border-red-100' },
-  ]
-
-  const activityRows = liveStream.map((item: any) => ({
-    name: item.name,
-    time: item.time,
-    gate: item.gate,
-    status: item.status === 'Checked-in' ? 'Checked-in' : (item.status === 'Revoked' ? 'Revoked' : 'Registered') as StatusBadgeType
-  }))
+  const totalRegistered = Number(stats.totalRegistered || 0)
+  const rate = totalRegistered ? Math.round((totalCheckedIn / totalRegistered) * 100) : 0
 
   return (
-    <div className="p-6 space-y-6">
-      <div>
-        <h1 className="text-xl font-bold text-slate-900">Real-time Dashboard</h1>
-        <p className="text-sm text-slate-500">
-          {events.find(event => event._id === selectedEventId)?.name || 'Event'} · Live attendance monitoring{user.organizationName ? ` · ${user.organizationName}` : ''}
-        </p>
-        <select value={selectedEventId} onChange={event => { setSelectedEventId(event.target.value); setLiveStream([]) }} className="mt-3 px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white">
-          {events.map(event => <option key={event._id} value={event._id}>{event.name}</option>)}
-        </select>
-      </div>
-
-      <div className="grid grid-cols-4 gap-4">
-        {statCards.map(s => (
-          <div key={s.label} className={`bg-white rounded-2xl border ${s.border} p-5 shadow-sm hover:shadow-md transition-shadow`}>
-            <div className="flex items-start justify-between mb-4">
-              <div className={`w-10 h-10 ${s.bg} rounded-xl flex items-center justify-center text-lg`}>{s.icon}</div>
-              <span className="text-xs text-slate-400 font-medium">Today</span>
-            </div>
-            <div className="text-2xl font-bold text-slate-900 mb-1">{s.value}</div>
-            <div className="text-xs text-slate-500">{s.label}</div>
-            <div className={`mt-1 text-xs font-medium ${s.color}`}>{s.sub}</div>
+    <div className="p-6 space-y-6 max-w-7xl mx-auto">
+      {/* Header Bar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#E2DDD0]">
+        <div>
+          <div className="inline-flex items-center gap-1.5 text-xs font-mono font-bold text-[#FF5A36] uppercase tracking-wider mb-1">
+            <Broadcast size={16} weight="bold" />
+            LIVE DISPATCH CONTROL
           </div>
-        ))}
+          <h1 className="text-2xl font-black text-[#14211D] tracking-tight">Trung Tâm Điều Phối</h1>
+          <p className="text-xs text-[#8E9893] mt-0.5">
+            {realtimeConnected ? 'Đang nhận điểm danh trực tiếp' : 'Đang kết nối lại kênh điểm danh'} · {user.organizationName || user.email}
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <label className="text-xs font-mono text-[#8E9893]">Sự kiện:</label>
+          <select
+            value={selectedEventId}
+            onChange={e => onSelectEvent(e.target.value)}
+            className="px-3 py-2 text-xs font-semibold border border-[#E2DDD0] rounded-lg bg-[#FFFDF7] text-[#14211D] outline-none focus:border-[#FF5A36]"
+          >
+            {events.map(ev => (
+              <option key={ev._id} value={ev._id}>
+                {ev.name}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
 
-      <div className="bg-white rounded-2xl border border-slate-100 p-5 shadow-sm">
-        <div className="flex items-center justify-between mb-4">
-          <div>
-            <h3 className="text-sm font-semibold text-slate-900">Recent Activity</h3>
-            <p className="text-xs text-slate-400 mt-0.5">Latest check-ins from your event</p>
+      {/* Operational Status Strip */}
+      <div className="bg-[#FFFDF7] border border-[#E2DDD0] rounded-xl shadow-xs overflow-hidden">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[#E2DDD0]">
+          {/* Registered */}
+          <div className="p-5">
+            <div className="flex items-center justify-between text-[#8E9893] mb-2">
+              <span className="text-xs font-mono uppercase">Tổng Đăng Ký</span>
+              <UsersThree size={18} className="text-[#14211D]" />
+            </div>
+            <div className="text-3xl font-black text-[#14211D] font-mono">{totalRegistered}</div>
+            <div className="text-xs text-[#8E9893] mt-1">Dữ liệu từ máy chủ</div>
+          </div>
+
+          {/* Checked-in */}
+          <div className="p-5 bg-[#F4F1E8]/40">
+            <div className="flex items-center justify-between text-[#8E9893] mb-2">
+              <span className="text-xs font-mono uppercase text-[#16845B] font-bold">Đã Điểm Danh</span>
+              <CheckCircle size={18} weight="fill" className="text-[#16845B]" />
+            </div>
+            <div className="text-3xl font-black text-[#16845B] font-mono">{totalCheckedIn}</div>
+            <div className="text-xs text-[#16845B] font-medium mt-1">
+              Đang tiếp nhận lượt quét trực tiếp
+            </div>
+          </div>
+
+          {/* Rate with Visual Bar */}
+          <div className="p-5">
+            <div className="flex items-center justify-between text-[#8E9893] mb-2">
+              <span className="text-xs font-mono uppercase">Tỉ Lệ Có Mặt</span>
+              <TrendUp size={18} className="text-[#FF5A36]" />
+            </div>
+            <div className="text-3xl font-black text-[#14211D] font-mono">{rate}%</div>
+            <div className="w-full h-1.5 bg-[#E2DDD0] rounded-full overflow-hidden mt-2">
+              <div
+                className="h-full bg-[#FF5A36] rounded-full transition-all duration-500"
+                style={{ width: `${rate}%` }}
+              />
+            </div>
+          </div>
+
+          {/* Revoked */}
+          <div className="p-5">
+            <div className="flex items-center justify-between text-[#8E9893] mb-2">
+              <span className="text-xs font-mono uppercase">Vé Thu Hồi / Cảnh Báo</span>
+              <WarningCircle size={18} className="text-[#C63D3D]" />
+            </div>
+            <div className="text-3xl font-black text-[#C63D3D] font-mono">{stats.revokedCount || 0}</div>
+            <div className="text-xs text-[#8E9893] mt-1">Lỗi vé hoặc vi phạm cửa</div>
           </div>
         </div>
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b border-slate-50">
-              {['Attendee Name', 'Time', 'Gate', 'Status'].map(h => (
-                <th key={h} className="px-5 py-3 text-left text-xs font-semibold text-slate-400 uppercase tracking-wide">{h}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {activityRows.slice(0, 7).map((row: any, i: number) => (
-              <tr key={i} className={`border-b border-slate-50 last:border-0 hover:bg-slate-50/50 transition-colors ${i === 0 ? 'bg-emerald-50/40' : ''}`}>
-                <td className="px-5 py-3 font-medium text-slate-800">{row.name}</td>
-                <td className="px-5 py-3 font-mono text-xs text-slate-500">{row.time}</td>
-                <td className="px-5 py-3 text-slate-600 text-xs">{row.gate}</td>
-                <td className="px-5 py-3"><StatusBadge status={row.status} /></td>
-              </tr>
+      </div>
+
+      {/* Live Activity Dispatch Log */}
+      <div className="bg-[#FFFDF7] rounded-xl border border-[#E2DDD0] shadow-xs overflow-hidden">
+        <div className="px-5 py-4 border-b border-[#E2DDD0] bg-[#F4F1E8] flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <span className="w-2.5 h-2.5 rounded-full bg-[#16845B] animate-pulse" />
+            <h3 className="text-xs font-bold text-[#14211D] uppercase font-mono tracking-wider">
+              Nhật Ký Quét Thực Địa (Live Stream)
+            </h3>
+          </div>
+          <span className="text-[11px] font-mono text-[#8E9893]">Tự động cập nhật tức thì</span>
+        </div>
+
+        {liveStream.length === 0 ? (
+          <div className="p-12 text-center text-xs text-[#8E9893] font-mono">
+            Chưa có lượt quét nào phát sinh trong phiên trực hiện tại.
+          </div>
+        ) : (
+          <div className="divide-y divide-[#E2DDD0]">
+            {liveStream.map((log: any, idx: number) => (
+              <div
+                key={idx}
+                className="px-5 py-3.5 flex items-center justify-between hover:bg-[#F4F1E8]/40 transition-colors text-xs"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="w-8 h-8 rounded-md bg-[#14211D] text-[#C7F36B] flex items-center justify-center font-mono font-bold text-xs">
+                    ✓
+                  </div>
+                  <div>
+                    <div className="font-bold text-[#14211D]">{log.name}</div>
+                    <div className="text-[#8E9893] font-mono text-[11px]">
+                      Cổng: <strong className="text-[#14211D]">{log.gate}</strong>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-3">
+                  <StatusBadge status="Checked-in" />
+                  <span className="font-mono text-xs text-[#8E9893]">{log.time}</span>
+                </div>
+              </div>
             ))}
-            {activityRows.length === 0 && (
-              <tr>
-                <td colSpan={4} className="px-5 py-8 text-center text-sm text-slate-400">No recent activity</td>
-              </tr>
-            )}
-          </tbody>
-        </table>
+          </div>
+        )}
       </div>
     </div>
   )

@@ -4,7 +4,8 @@
 // đăng xuất. Ba route đều map 1-1 với auth.controller.js đã có sẵn.
 
 const express = require('express');
-const { login, verify2FA, setup2FA, confirmSetup2FA, refresh, logout } = require('../controllers/auth.controller');
+const { login, verify2FA, setup2FA, confirmSetup2FA, refresh, logout, me } = require('../controllers/auth.controller');
+const { authenticate } = require('../middlewares/auth.middleware');
 const { twoFactorRateLimiter } = require('../middlewares/rateLimiter.middleware');
 
 const router = express.Router();
@@ -32,6 +33,12 @@ router.post('/refresh', refresh);
 
 // POST /api/auth/logout
 router.post('/logout', logout);
+
+// GET /api/auth/me
+// MỚI: dùng cho bước bootstrap ở FE lúc F5/mở lại tab. Cần authenticate
+// (đọc access token cookie) vì route này PHẢI biết user là ai — khác 3
+// route 2FA phía trên vốn dùng pendingToken thay vì cookie.
+router.get('/me', authenticate, me);
 
 module.exports = router;
 

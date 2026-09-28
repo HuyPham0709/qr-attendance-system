@@ -33,9 +33,14 @@ const agendaItemSchema = z.object({
   description: z.string().trim().optional()
 });
 
+const httpsMediaUrlSchema = z.string().trim().refine(
+  (url) => !url || url.startsWith('/') || /^https:\/\/[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}(\/.*)?$/i.test(url),
+  { message: 'Media URL phải là đường dẫn nội bộ (/uploads/...) hoặc URL HTTPS bảo mật (https://...)' }
+).optional();
+
 const organizerInfoSchema = z.object({
   name: z.string().trim().optional(),
-  logo: z.string().trim().optional(),
+  logo: httpsMediaUrlSchema,
   description: z.string().trim().optional()
 }).optional();
 
@@ -43,8 +48,9 @@ const eventBaseSchema = z.object({
   name: z.string().trim().min(1, 'Tên sự kiện không được để trống'),
   slug: z.string().trim().min(1).optional(),
   description: z.string().trim().optional(),
-  banner: z.string().trim().optional(),
-  gallery: z.array(z.string().trim()).optional(),
+  banner: httpsMediaUrlSchema,
+  videoUrl: httpsMediaUrlSchema,
+  gallery: z.array(httpsMediaUrlSchema).optional(),
   highlights: z.array(z.string().trim()).optional(),
   agenda: z.array(agendaItemSchema).optional(),
   organizerInfo: organizerInfoSchema,
@@ -60,7 +66,8 @@ const eventBaseSchema = z.object({
 const createEventSchema = eventBaseSchema.refine(
   (data) => !data.endAt || data.endAt > data.startAt,
   'Thời gian kết thúc phải sau thời gian bắt đầu'
-);
+).refine((data) => data.status !== 'cancelled', 'Dùng thao tác Hủy sau khi tạo sự kiện')
+  .refine((data) => !data.settings?.requireGeoFence || Boolean(data.location?.geo), 'Geo-fence cần tọa độ sự kiện');
 
 // Update schema: mọi field optional trừ không thể PATCH startAt
 const updateEventSchema = eventBaseSchema.partial().omit({ startAt: true }).extend({

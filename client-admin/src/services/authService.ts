@@ -67,3 +67,42 @@ export async function logoutApi(): Promise<void> {
     credentials: 'include',
   })
 }
+
+/**
+ * Bootstrap session lúc F5/mở lại tab. Access token (cookie httpOnly)
+ * còn hạn (mặc định 15 phút) -> trả user ngay. Nếu access token đã hết
+ * hạn (401) nhưng refresh token (cookie httpOnly, sống lâu hơn) vẫn còn
+ * -> gọi tiếp refreshSessionApi() để cấp access token mới + lấy lại user.
+ * Không dùng postAuth() ở trên vì đây là GET và không nên throw khi 401
+ * (401 ở đây là trường hợp bình thường, không phải lỗi cần hiển thị).
+ */
+export async function fetchMeApi(): Promise<AuthUser | null> {
+  const response = await fetch(`${API_BASE_URL}/api/auth/me`, {
+    credentials: 'include',
+  })
+  if (!response.ok) return null
+  const result = await response.json()
+  return result.success ? (result.data.user as AuthUser) : null
+}
+
+/** Rotate access token bằng refresh token cookie, trả kèm user nếu thành công. */
+export async function refreshSessionApi(): Promise<AuthUser | null> {
+  const response = await fetch(`${API_BASE_URL}/api/auth/refresh`, {
+    method: 'POST',
+    credentials: 'include',
+  })
+  if (!response.ok) return null
+  const result = await response.json()
+  return result.success && result.data.user ? (result.data.user as AuthUser) : null
+}
+
+/**
+ * Thử khôi phục session theo thứ tự: /me trước (rẻ, không rotate token),
+ * /refresh sau (chỉ khi access token đã hết hạn). Trả null nếu cả 2 đều
+ * thất bại -> App.tsx hiểu là chưa đăng nhập, hiện LoginScreen như cũ.
+ */
+export async function restoreSessionApi(): Promise<AuthUser | null> {
+  const viaMe = await fetchMeApi()
+  if (viaMe) return viaMe
+  return refreshSessionApi()
+}

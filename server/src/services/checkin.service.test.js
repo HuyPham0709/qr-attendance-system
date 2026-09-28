@@ -33,6 +33,7 @@ function makeAttendee(overrides = {}) {
 function makeEvent(overrides = {}) {
   return {
     _id: overrides._id ?? '64f1c2b2b2b2b2b2b2b2b2b3',
+    status: overrides.status ?? 'ongoing',
     settings: {
       allowMultipleCheckIn: false,
       requireGeoFence: false,
@@ -117,7 +118,7 @@ test('evaluateCheckIn: token hợp lệ, chưa check-in → SUCCESS + patch đú
 // evaluateCheckIn — chữ ký / giả mạo
 // =========================================================================
 
-test('evaluateCheckIn: token bị sửa 1 ký tự → INVALID_QR (invalid_signature)', () => {
+test('evaluateCheckIn: token bị can thiệp 1 ký tự → INVALID_QR (tampered ciphertext rejected)', () => {
   const attendee = makeAttendee();
   const event = makeEvent();
   const token = tokenFor(attendee);
@@ -128,7 +129,8 @@ test('evaluateCheckIn: token bị sửa 1 ký tự → INVALID_QR (invalid_signa
   const result = evaluateCheckIn({ token: tampered, attendee, event });
 
   assert.equal(result.outcome, OUTCOMES.INVALID_QR);
-  assert.equal(result.reason, 'invalid_signature');
+  // AES-GCM phát hiện auth tag sai ngay tại bước decrypt → reason là malformed, không lộ HMAC
+  assert.equal(result.reason, 'malformed');
 });
 
 test('evaluateCheckIn: token ký bằng qrSecret của người KHÁC → INVALID_QR', () => {
@@ -191,6 +193,14 @@ test('evaluateCheckIn: vé bị huỷ (status=cancelled) → REVOKED', () => {
   const result = evaluateCheckIn({ token, attendee, event });
   assert.equal(result.outcome, OUTCOMES.REVOKED);
   assert.equal(result.reason, 'ticket_cancelled');
+});
+
+test('evaluateCheckIn: sự kiện đã hủy → REVOKED', () => {
+  const attendee = makeAttendee();
+  const event = makeEvent({ status: 'cancelled' });
+  const result = evaluateCheckIn({ token: tokenFor(attendee), attendee, event });
+  assert.equal(result.outcome, OUTCOMES.REVOKED);
+  assert.equal(result.reason, 'event_cancelled');
 });
 
 // =========================================================================

@@ -12,17 +12,25 @@
 const mongoose = require('mongoose');
 
 const checkInLogSchema = new mongoose.Schema({
-  eventId: { type: mongoose.Schema.Types.ObjectId, ref: 'Event', required: true, index: true },
-  attendeeId: { type: mongoose.Schema.Types.ObjectId, ref: 'Attendee', required: true, index: true },
+  eventId: { type: mongoose.Schema.Types.ObjectId, ref: 'Event', required: false, index: true },
+  attendeeId: { type: mongoose.Schema.Types.ObjectId, ref: 'Attendee', required: false, index: true },
+  clientScanId: { type: String, trim: true },
   result: {
     type: String,
-    enum: ['success', 'duplicate', 'invalid_qr', 'expired_qr', 'wrong_geo', 'revoked'],
+    enum: ['success', 'duplicate', 'invalid_qr', 'expired_qr', 'wrong_geo', 'revoked', 'failed'],
     required: true
+  },
+  method: {
+    type: String,
+    enum: ['qr_scan', 'manual', 'offline_sync'],
+    default: 'qr_scan'
   },
   scannedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   gate: String,
   deviceId: String,
   clientTimestamp: Date,
+  serverReceivedAt: { type: Date, default: Date.now },
+  errorMessage: String,
   createdAt: { type: Date, default: Date.now }
 });
 
@@ -30,5 +38,6 @@ const checkInLogSchema = new mongoose.Schema({
 // thời gian, và tra nhanh lịch sử của 1 attendee cụ thể.
 checkInLogSchema.index({ eventId: 1, createdAt: -1 });
 checkInLogSchema.index({ attendeeId: 1, createdAt: -1 });
+checkInLogSchema.index({ clientScanId: 1 }, { unique: true, sparse: true });
 
 module.exports = mongoose.model('CheckInLog', checkInLogSchema);

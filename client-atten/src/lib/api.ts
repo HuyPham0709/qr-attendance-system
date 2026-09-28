@@ -14,6 +14,7 @@
 
 import type {
   ApiEvent,
+  ApiEventListResponse,
   ApiTicketType,
   ApiAnnouncement,
   RegisterAttendeePayload,
@@ -105,11 +106,27 @@ export function getEvent(eventId: string): Promise<ApiEvent> {
   return request<ApiEvent>(`/api/events/${eventId}`);
 }
 
+// GET /api/events là route public (không cần đăng nhập, xem event.routes.js)
+// -> dùng được cho trang chủ "chọn sự kiện" của client-attendee.
+// status: mặc định chỉ lấy 'published,ongoing' để không lộ event 'draft'
+// chưa duyệt hay hiện lại event 'completed' đã qua (server tự lọc theo
+// đúng danh sách này nếu có truyền, xem event.controller.js::listEvents).
+export function listEvents(
+  params: { status?: string; limit?: number } = {}
+): Promise<ApiEventListResponse> {
+  return request<ApiEventListResponse>('/api/events', {
+    query: {
+      status: params.status ?? 'published,ongoing',
+      limit: params.limit ? String(params.limit) : '50'
+    }
+  });
+}
+
 export function getTicketTypes(eventId: string): Promise<{ data: ApiTicketType[] }> {
   // GET /api/ticket-types trả { data, pagination } — không phải mảng trực
   // tiếp, xem ticketType.controller.js -> ok(res, { data: ..., pagination }).
   return request<{ data: ApiTicketType[] }>('/api/ticket-types', {
-    query: { eventId, limit: '100' }
+    query: { eventId, limit: '100', public: '1' }
   });
 }
 

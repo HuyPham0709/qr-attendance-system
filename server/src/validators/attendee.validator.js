@@ -9,7 +9,7 @@ const objectId = z
 
 const registerAttendeeSchema = z.object({
   eventId: objectId,
-  ticketTypeId: objectId.optional(),
+  ticketTypeId: objectId,
   fullName: z.string().trim().min(2, 'Họ tên phải có ít nhất 2 ký tự').max(120),
   email: z.string().trim().toLowerCase().email('Email không hợp lệ').max(160),
   phone: z
@@ -48,11 +48,12 @@ const resendQrEmailSchema = z.object({
 
 const createAttendeeSchema = z.object({
   eventId: z.string().regex(/^[a-fA-F0-9]{24}$/, 'eventId không hợp lệ'),
-  ticketTypeId: z.string().regex(/^[a-fA-F0-9]{24}$/, 'ticketTypeId không hợp lệ').optional(),
+  ticketTypeId: z.string().regex(/^[a-fA-F0-9]{24}$/, 'ticketTypeId không hợp lệ'),
   fullName: z.string().trim().min(1, 'Thiếu họ tên'),
   email: z.string().trim().email('Email không hợp lệ'),
   phone: z.string().trim().optional(),
-  status: z.enum(['registered', 'checked_in', 'checked_out', 'cancelled', 'no_show']).default('registered'),
+  // Trạng thái check-in phải đi qua endpoint ghi log, không được tạo trực tiếp.
+  status: z.literal('registered').default('registered'),
   customFields: z.any().optional()
 });
 

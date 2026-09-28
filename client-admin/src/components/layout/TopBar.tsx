@@ -1,37 +1,18 @@
-import React, { useState } from 'react'
-import { CalIcon, ChevronIcon, SearchIcon, BellIcon } from '../ui/Icons'
+import React from 'react'
+import { Buildings, Moon, Sun } from '@phosphor-icons/react'
 import { AuthUser } from '../../services/authService'
+import { Theme } from '../../utils/theme'
 
-export function TopBar({ user }: { user: AuthUser }) {
-  const [live] = useState(true)
+export function TopBar({ user, theme, onToggleTheme }: { user: AuthUser; theme: Theme; onToggleTheme: () => void }) {
   return (
-    <header className="h-14 bg-white border-b border-slate-100 flex items-center px-6 gap-4 shrink-0 sticky top-0 z-10">
-      <div className="flex items-center gap-2 px-3 py-1.5 border border-slate-200 rounded-lg cursor-pointer hover:bg-slate-50 transition-colors">
-        <CalIcon />
-        <span className="text-sm font-medium text-slate-700">{user.organizationName || user.email}</span>
-        <ChevronIcon />
-      </div>
-
-      <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${live ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-slate-500'}`}>
-        <span className={`w-1.5 h-1.5 rounded-full ${live ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
-        {live ? 'Admin Session' : 'Disconnected'}
+    <header className="h-14 bg-[#FFFDF7] border-b border-[#E2DDD0] flex items-center px-6 gap-4 shrink-0 sticky top-0 z-10">
+      <div className="flex items-center gap-2 px-3 py-1.5 border border-[#E2DDD0] bg-[#F4F1E8] rounded-md text-xs font-semibold text-[#14211D]">
+        <Buildings size={15} weight="bold" className="text-[#FF5A36]" />
+        <span className="truncate max-w-[200px]">{user.organizationName || 'Tổ chức sự kiện'}</span>
       </div>
 
       <div className="flex-1" />
-
-      <div className="relative w-56">
-        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"><SearchIcon /></span>
-        <input
-          type="text"
-          placeholder="Search attendees, events…"
-          className="w-full pl-9 pr-3 py-2 text-sm border border-slate-200 rounded-lg bg-slate-50 focus:bg-white focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100 outline-none transition-all"
-        />
-      </div>
-
-      <button className="relative p-2 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-slate-700 transition-colors">
-        <BellIcon />
-        <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-red-500 rounded-full border border-white" />
-      </button>
+      <button type="button" onClick={onToggleTheme} aria-label={theme === 'dark' ? 'Bật giao diện sáng' : 'Bật giao diện tối'} title="Đổi giao diện" className="theme-toggle">{theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}</button>
     </header>
   )
 }

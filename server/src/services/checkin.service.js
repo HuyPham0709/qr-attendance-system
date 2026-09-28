@@ -114,6 +114,10 @@ function evaluateCheckIn({ token, attendee, event, geo, now = Date.now() }) {
   const attendeeId = String(attendee._id);
   const eventId = String(attendee.eventId);
 
+  if (event?.status === 'cancelled') {
+    return { outcome: OUTCOMES.REVOKED, reason: 'event_cancelled', message: 'Sự kiện đã bị hủy.', attendeeId, eventId, patch: null };
+  }
+
   if (verifyResult.eventId !== eventId) {
     return {
       outcome: OUTCOMES.INVALID_QR,

@@ -1,7 +1,27 @@
-import { useState } from "react";
-import type { TicketCounts, AttendeeInfo, ApiTicketType, CheckoutResult, FailedRegistration } from "../types";
+import { useState, useId } from "react";
+import { Checkbox } from "radix-ui";
+import type {
+  TicketCounts,
+  AttendeeInfo,
+  ApiTicketType,
+  CheckoutResult,
+  FailedRegistration,
+} from "../types";
 import { formatPrice } from "../data/event";
 import { registerAttendee, ApiError } from "../lib/api";
+import {
+  Check,
+  X,
+  Ticket,
+  WarningCircle,
+  ShieldCheck,
+  User,
+  Envelope,
+  Phone,
+  ArrowRight,
+  ArrowLeft,
+  CircleNotch,
+} from "@phosphor-icons/react";
 
 interface Props {
   eventId: string;
@@ -21,15 +41,19 @@ interface PersonContact {
 const TSHIRT_SIZES = ["XS", "S", "M", "L", "XL", "XXL"];
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export default function CheckoutModal({ eventId, eventName, ticketTypes, tickets, onComplete, onClose }: Props) {
-  const [step, setStep] = useState(1);
+export default function CheckoutModal({
+  eventId,
+  eventName,
+  ticketTypes,
+  tickets,
+  onComplete,
+  onClose,
+}: Props) {
+  const [step, setStep] = useState<1 | 2 | 3>(1);
   const [processing, setProcessing] = useState(false);
   const [processingProgress, setProcessingProgress] = useState({ done: 0, total: 0 });
   const [agreed, setAgreed] = useState(false);
-  // Size áo / tổ chức: áp dụng CHUNG cho cả nhóm đăng ký trong phiên checkout
-  // này (đơn giản hoá UX — mỗi người vẫn có tên/email riêng, xem `contacts`
-  // bên dưới). Backend lưu 2 field này vào Attendee.customFields (Mixed),
-  // xem validators/attendee.validator.js + controllers/attendee.controller.js.
+
   const [form, setForm] = useState({
     name: "",
     email: "",
@@ -46,10 +70,6 @@ export default function CheckoutModal({ eventId, eventName, ticketTypes, tickets
 
   const subtotal = selectedLines.reduce((s, t) => s + t.price * t.qty, 0);
 
-  // Mỗi ĐƠN VỊ vé (1 người) cần đăng ký riêng vì backend
-  // (attendeeSchema.index({ eventId, email }, { unique: true })) bắt buộc
-  // 1 email = 1 Attendee/event. Chọn 2 VIP + 1 Standard => 3 "units", cần
-  // 3 tên + 3 email khác nhau, không thể gộp vào 1 request duy nhất.
   const units = selectedLines.flatMap((t) =>
     Array.from({ length: t.qty }, () => ({ ticketTypeId: t._id, ticketName: t.name }))
   );
@@ -59,9 +79,6 @@ export default function CheckoutModal({ eventId, eventName, ticketTypes, tickets
     units.map(() => ({ fullName: "", email: "", phone: "" }))
   );
 
-  // units.length có thể đổi nếu người dùng đóng modal, sửa số lượng ở trang
-  // sự kiện rồi mở lại (component unmount/mount lại nên state reset — chỉ
-  // cần guard cho trường hợp hiếm props đổi mà component không remount).
   if (contacts.length !== units.length) {
     setContacts(units.map((_, i) => contacts[i] || { fullName: "", email: "", phone: "" }));
   }
@@ -72,28 +89,43 @@ export default function CheckoutModal({ eventId, eventName, ticketTypes, tickets
     if (errors[key]) setErrors((prev) => ({ ...prev, [key]: "" }));
   };
 
+  const hasDirtyData = () => {
+    if (isGroup) {
+      return contacts.some((c) => c.fullName.trim() || c.email.trim() || c.phone.trim());
+    }
+    return Boolean(form.name.trim() || form.email.trim() || form.phone.trim());
+  };
+
+  const handleSafeClose = () => {
+    if (step === 3 && processing) return;
+    if (step === 2 && hasDirtyData()) {
+      const confirmed = window.confirm("Bạn đang có thông tin đăng ký chưa gửi. Bạn có chắc muốn đóng không?");
+      if (!confirmed) return;
+    }
+    onClose();
+  };
+
   const validate = () => {
     const e: Record<string, string> = {};
     if (isGroup) {
       contacts.forEach((c, i) => {
-        if (!c.fullName.trim() || !c.email.trim() || !EMAIL_RE.test(c.email)) {
-          e[`contact_${i}`] = "Cần họ tên và email hợp lệ cho từng người";
+        if (!c.fullName.trim()) {
+          e[`contact_${i}_name`] = "Vui lòng nhập họ tên";
+        }
+        if (!c.email.trim() || !EMAIL_RE.test(c.email)) {
+          e[`contact_${i}_email`] = "Email không đúng định dạng";
         }
       });
     } else {
       if (!form.name.trim()) e.name = "Vui lòng nhập họ và tên";
-      if (!form.email.trim() || !EMAIL_RE.test(form.email)) e.email = "Email không hợp lệ";
+      if (!form.email.trim() || !EMAIL_RE.test(form.email)) e.email = "Email không đúng định dạng";
     }
-    if (!agreed) e.agreed = "Vui lòng đồng ý với điều khoản";
+    if (!agreed) {
+      e.agreed = "Vui lòng đọc và xác nhận đồng ý với điều khoản sử dụng vé";
+    }
     return e;
   };
 
-  // Đăng ký TUẦN TỰ từng người (không Promise.all song song) — cố ý: nếu 1
-  // loại vé sắp hết mà 3 người trong nhóm cùng giành vé cuối, xử lý tuần tự
-  // giữ đúng thứ tự "ai bấm trước trong danh sách được ưu tiên trước", dễ
-  // giải thích cho người dùng hơn là kết quả ngẫu nhiên do race của
-  // Promise.all. Mỗi người thất bại KHÔNG chặn những người còn lại trong
-  // nhóm — gom vào `failed` để báo rõ ràng ở màn hình kết quả.
   const handleConfirm = async () => {
     const e = validate();
     if (Object.keys(e).length) {
@@ -153,110 +185,105 @@ export default function CheckoutModal({ eventId, eventName, ticketTypes, tickets
     setProcessing(false);
 
     if (succeeded.length === 0) {
-      // Toàn bộ thất bại (vd cả nhóm dùng chung 1 email trùng) — quay lại
-      // form để sửa thay vì đẩy sang màn hình kết quả trống trơn.
       setStep(2);
-      setApiError(failed[0]?.message || "Đăng ký thất bại, vui lòng thử lại.");
+      setApiError(failed[0]?.message || "Đăng ký thất bại, vui lòng kiểm tra lại thông tin.");
       return;
     }
 
     onComplete({ succeeded, failed });
   };
 
-  const stepLabels = ["Chọn vé", "Điền thông tin", "Nhận vé QR"];
+  const stepLabels = [
+    { num: 1, title: "Xác nhận vé" },
+    { num: 2, title: "Thông tin cá nhân" },
+    { num: 3, title: "Cấp phát vé" },
+  ];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end lg:items-center justify-center">
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="checkout-dialog-title"
+    >
       {/* Backdrop */}
       <div
-        className="absolute inset-0 bg-slate-950/80 backdrop-blur-sm"
-        onClick={step < 3 ? onClose : undefined}
-        style={{ animation: "fadeIn 0.2s ease both" }}
+        className="fixed inset-0 bg-[#14211D]/75 backdrop-blur-xs transition-opacity"
+        onClick={handleSafeClose}
       />
 
-      {/* Sheet / Modal */}
-      <div
-        className="relative w-full max-w-lg bg-slate-900 border border-slate-700/60 rounded-t-3xl lg:rounded-3xl shadow-2xl flex flex-col max-h-[92dvh] overflow-hidden slide-up lg:modal-in"
-        style={{
-          boxShadow:
-            "0 -8px 40px rgba(99,102,241,0.2), 0 0 0 1px rgba(99,102,241,0.1)",
-        }}
-      >
-        {/* Drag handle (mobile) */}
-        <div className="flex justify-center pt-3 pb-1 lg:hidden flex-shrink-0">
-          <div className="w-10 h-1 rounded-full bg-slate-600" />
-        </div>
-
-        {/* Header */}
-        <div className="flex items-center justify-between px-6 pt-4 pb-4 flex-shrink-0 border-b border-slate-800">
-          <div>
-            <h2 className="font-bold text-white text-lg">
-              {step < 3 ? "Đăng Ký Vé" : "Đang xử lý..."}
+      {/* Main Container — Editorial Ticket / Paper Theme */}
+      <div className="relative w-full sm:max-w-xl bg-[#FFFDF7] border border-[#E2DDD0] rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col max-h-[92dvh] overflow-hidden text-[#14211D] z-10">
+        {/* Header with Event Context */}
+        <div className="px-6 py-4 border-b border-[#E2DDD0] bg-[#FFFDF7] flex items-center justify-between shrink-0">
+          <div className="min-w-0 pr-4">
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#FF5A36] bg-[#FF5A36]/10 px-2 py-0.5 rounded">
+                PHIẾU ĐĂNG KÝ
+              </span>
+              <span className="text-xs text-[#8E9893] truncate">
+                {units.length} vé được chọn
+              </span>
+            </div>
+            <h2
+              id="checkout-dialog-title"
+              className="text-lg sm:text-xl font-black text-[#14211D] tracking-tight mt-1 truncate"
+            >
+              {eventName}
             </h2>
-            {step < 3 && (
-              <p className="text-xs text-slate-500 mt-0.5">{eventName}</p>
-            )}
           </div>
+
           {step < 3 && (
             <button
-              onClick={onClose}
-              className="w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 transition-colors flex items-center justify-center text-slate-400 hover:text-white"
+              type="button"
+              onClick={handleSafeClose}
+              className="w-9 h-9 rounded-full bg-[#F4F1E8] hover:bg-[#ECE8DD] text-[#8E9893] hover:text-[#14211D] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+              aria-label="Đóng phiếu đăng ký"
             >
-              <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
-                <path
-                  d="M1 1l12 12M13 1L1 13"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                />
-              </svg>
+              <X size={18} weight="bold" />
             </button>
           )}
         </div>
 
-        {/* Step progress */}
+        {/* Stepper Navigation */}
         {step < 3 && (
-          <div className="px-6 py-3 flex-shrink-0">
-            <div className="flex items-center gap-0">
-              {stepLabels.map((label, i) => {
-                const s = i + 1;
-                const active = s === step;
-                const done = s < step;
+          <div className="px-6 py-3 bg-[#F4F1E8]/70 border-b border-[#E2DDD0] shrink-0">
+            <div className="flex items-center justify-between">
+              {stepLabels.map((s, idx) => {
+                const isActive = s.num === step;
+                const isDone = s.num < step;
                 return (
-                  <div key={label} className="flex items-center flex-1 last:flex-none">
-                    <div className="flex flex-col items-center gap-1">
+                  <div key={s.num} className="flex items-center flex-1 last:flex-none">
+                    <div className="flex items-center gap-2">
                       <div
-                        className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold transition-all duration-300 ${
-                          done
-                            ? "bg-indigo-500 text-white"
-                            : active
-                              ? "bg-indigo-600 text-white ring-2 ring-indigo-500/40 ring-offset-1 ring-offset-slate-900"
-                              : "bg-slate-800 text-slate-500"
+                        className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-mono font-bold transition-all ${
+                          isDone
+                            ? "bg-[#16845B] text-[#FFFDF7]"
+                            : isActive
+                              ? "bg-[#FF5A36] text-[#FFFDF7] ring-2 ring-[#FF5A36]/30 ring-offset-2 ring-offset-[#F4F1E8]"
+                              : "bg-[#E2DDD0] text-[#8E9893]"
                         }`}
                       >
-                        {done ? (
-                          <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
-                            <path
-                              d="M2 6l3 3 5-5"
-                              stroke="white"
-                              strokeWidth="2"
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                            />
-                          </svg>
-                        ) : (
-                          s
-                        )}
+                        {isDone ? <Check size={14} weight="bold" /> : s.num}
                       </div>
                       <span
-                        className={`text-[10px] font-medium whitespace-nowrap ${active ? "text-indigo-400" : done ? "text-slate-400" : "text-slate-600"}`}
+                        className={`text-xs font-bold whitespace-nowrap hidden xs:inline ${
+                          isActive
+                            ? "text-[#14211D]"
+                            : isDone
+                              ? "text-[#16845B]"
+                              : "text-[#8E9893]"
+                        }`}
                       >
-                        {label}
+                        {s.title}
                       </span>
                     </div>
-                    {i < stepLabels.length - 1 && (
+
+                    {idx < stepLabels.length - 1 && (
                       <div
-                        className={`flex-1 h-px mx-2 mb-4 transition-colors duration-300 ${done ? "bg-indigo-500" : "bg-slate-700"}`}
+                        className={`flex-1 h-0.5 mx-3 transition-colors ${
+                          isDone ? "bg-[#16845B]" : "bg-[#E2DDD0]"
+                        }`}
                       />
                     )}
                   </div>
@@ -266,29 +293,41 @@ export default function CheckoutModal({ eventId, eventName, ticketTypes, tickets
           </div>
         )}
 
-        {/* Scrollable content */}
-        <div className="flex-1 overflow-y-auto px-6 pb-6 space-y-4">
-          {/* STEP 1: xác nhận vé — KHÔNG dùng khung "đơn hàng/thanh toán" vì
-              hệ thống này là ĐĂNG KÝ (docx không có payment gateway nào,
-              price ở TicketType chỉ mang tính thông tin). Trước đây badge
-              "Phí dịch vụ - ZERO FEE" giả vờ có 1 khoản phí rồi miễn nó đi —
-              gây hiểu lầm là có giao dịch tiền thật xảy ra trong khi thực
-              tế không có bước thu tiền nào cả. */}
+        {/* Scrollable Modal Body */}
+        <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
+          {/* STEP 1: Xác nhận vé */}
           {step === 1 && (
-            <div className="space-y-4 fade-up">
-              <h3 className="font-semibold text-white text-sm">Xác nhận vé đăng ký</h3>
-              <div className="rounded-2xl bg-slate-800/60 border border-slate-700/50 divide-y divide-slate-700/50 overflow-hidden">
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <h3 className="font-bold text-sm text-[#14211D] uppercase tracking-wider font-mono">
+                  Chi Tiết Vé Đăng Ký
+                </h3>
+                <span className="text-xs text-[#8E9893] font-mono">
+                  {units.length} người tham dự
+                </span>
+              </div>
+
+              {/* Tickets Table */}
+              <div className="rounded-2xl bg-[#F4F1E8] border border-[#E2DDD0] divide-y divide-[#E2DDD0] overflow-hidden">
                 {selectedLines.map((t) => (
-                  <div key={t._id} className="flex items-center justify-between px-4 py-3">
+                  <div
+                    key={t._id}
+                    className="p-4 flex items-center justify-between gap-4"
+                  >
                     <div>
-                      <p className="font-semibold text-white text-sm">{t.name}</p>
-                      <p className="text-xs text-slate-400 mt-0.5">x{t.qty} vé</p>
+                      <h4 className="font-bold text-base text-[#14211D]">{t.name}</h4>
+                      <p className="text-xs text-[#6B8A7D] mt-0.5 font-mono">
+                        Đơn giá: {t.price === 0 ? "Miễn phí" : formatPrice(t.price)} • Số lượng:{" "}
+                        <strong className="text-[#14211D]">{t.qty} vé</strong>
+                      </p>
                     </div>
                     <div className="text-right">
                       {t.price === 0 ? (
-                        <span className="text-emerald-400 font-bold text-sm">MIỄN PHÍ</span>
+                        <span className="inline-flex items-center px-2.5 py-1 rounded-md bg-[#16845B]/15 text-[#16845B] font-mono font-bold text-xs">
+                          MIỄN PHÍ
+                        </span>
                       ) : (
-                        <span className="font-bold text-white text-sm">
+                        <span className="font-mono font-bold text-base text-[#14211D]">
                           {formatPrice(t.price * t.qty)}
                         </span>
                       )}
@@ -297,377 +336,399 @@ export default function CheckoutModal({ eventId, eventName, ticketTypes, tickets
                 ))}
               </div>
 
+              {/* Cost & Policy Notice */}
               {subtotal === 0 ? (
-                <div className="rounded-2xl bg-emerald-500/10 border border-emerald-500/25 p-4 flex items-center justify-between">
-                  <span className="text-sm text-slate-300">Tổng chi phí</span>
-                  <span className="font-bold text-emerald-400 text-lg">MIỄN PHÍ</span>
+                <div className="rounded-xl bg-[#16845B]/10 border border-[#16845B]/30 p-4 flex items-center justify-between">
+                  <div className="flex items-center gap-2 text-sm text-[#16845B]">
+                    <ShieldCheck size={20} weight="bold" />
+                    <span className="font-medium">Tổng chi phí sự kiện:</span>
+                  </div>
+                  <span className="font-mono font-black text-lg text-[#16845B]">
+                    0 đ (MIỄN PHÍ)
+                  </span>
                 </div>
               ) : (
-                <div className="rounded-2xl bg-slate-800/40 border border-slate-700/40 p-4 space-y-2">
-                  <div className="flex justify-between font-bold text-white">
-                    <span>Số tiền cần chuẩn bị</span>
-                    <span className="text-lg">{formatPrice(subtotal)}</span>
+                <div className="rounded-xl bg-[#FFF9F2] border border-[#FF5A36]/30 p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-bold text-[#14211D]">
+                      Số tiền cần chuẩn bị:
+                    </span>
+                    <span className="font-mono font-black text-xl text-[#FF5A36]">
+                      {formatPrice(subtotal)}
+                    </span>
                   </div>
-                  <p className="text-xs text-slate-500 leading-relaxed">
-                    Hệ thống chỉ ghi nhận đăng ký, không thu tiền trực tuyến.
-                    Vui lòng liên hệ ban tổ chức để biết cách thanh toán cho vé có phí.
-                  </p>
+                  <div className="flex items-start gap-2.5 text-xs text-[#8EA399] leading-relaxed border-t border-[#FF5A36]/15 pt-2.5">
+                    <WarningCircle size={18} className="text-[#FF5A36] shrink-0 mt-0.5" weight="bold" />
+                    <p className="text-[#14211D]/80">
+                      <strong>Lưu ý quan trọng:</strong> Hệ thống hiện chỉ ghi nhận giữ chỗ và cấp mã QR danh tính,{" "}
+                      <em>không thực hiện thu tiền trực tuyến</em>. Ban tổ chức sẽ hướng dẫn đối chiếu và thu phí tại quầy đón tiếp (nếu có).
+                    </p>
+                  </div>
                 </div>
               )}
             </div>
           )}
 
-          {/* STEP 2: Attendee Form */}
+          {/* STEP 2: Form người tham dự */}
           {step === 2 && (
-            <div className="space-y-4 fade-up">
-              <h3 className="font-semibold text-white text-sm">
-                {isGroup ? `Thông tin ${units.length} người tham dự` : "Thông tin người tham dự"}
-              </h3>
+            <div className="space-y-5">
+              <div>
+                <h3 className="font-bold text-sm text-[#14211D] uppercase tracking-wider font-mono">
+                  {isGroup
+                    ? `Thông Tin ${units.length} Người Tham Dự`
+                    : "Thông Tin Người Nhận Vé"}
+                </h3>
+                <p className="text-xs text-[#8E9893] mt-0.5">
+                  Mỗi người tham dự sẽ nhận một mã vé QR riêng biệt theo địa chỉ email.
+                </p>
+              </div>
 
               {apiError && (
-                <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-300">
-                  {apiError}
+                <div className="rounded-xl border border-[#FF5A36]/40 bg-[#FF5A36]/10 px-4 py-3 text-xs text-[#FF5A36] flex items-center gap-2">
+                  <WarningCircle size={16} weight="bold" className="shrink-0" />
+                  <span>{apiError}</span>
                 </div>
               )}
 
               {isGroup ? (
-                // Mỗi ticket-unit cần 1 tên + 1 email RIÊNG (backend chặn
-                // trùng email trong cùng 1 event) — không thể gộp chung 1
-                // form như lúc chỉ mua 1 vé.
-                <div className="space-y-3">
+                /* Group Section: List of individual attendees */
+                <div className="space-y-4">
                   {units.map((u, i) => (
-                    <div key={i} className="rounded-xl border border-slate-700/60 bg-slate-800/40 p-3.5 space-y-2.5">
-                      <p className="text-xs font-semibold text-indigo-300">
-                        Người #{i + 1} · {u.ticketName}
-                      </p>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div
+                      key={i}
+                      className="rounded-2xl border border-[#E2DDD0] bg-[#F4F1E8]/60 p-4 space-y-3"
+                    >
+                      <div className="flex items-center justify-between border-b border-[#E2DDD0] pb-2">
+                        <span className="text-xs font-mono font-bold uppercase tracking-wider text-[#FF5A36]">
+                          Người tham dự #{i + 1}
+                        </span>
+                        <span className="text-xs font-mono text-[#6B8A7D]">
+                          Vé: <strong className="text-[#14211D]">{u.ticketName}</strong>
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
+                          <label
+                            htmlFor={`contact_name_${i}`}
+                            className="block text-xs font-bold text-[#14211D] mb-1"
+                          >
+                            Họ và tên <span className="text-[#FF5A36]">*</span>
+                          </label>
                           <input
+                            id={`contact_name_${i}`}
                             type="text"
+                            autoComplete="name"
+                            placeholder="Nguyễn Văn A"
                             value={contacts[i]?.fullName || ""}
                             onChange={(e) => updateContact(i, { fullName: e.target.value })}
-                            placeholder="Họ và tên"
-                            className={`w-full bg-slate-800 border rounded-lg px-3 py-2 text-sm text-white placeholder-slate-600 focus:outline-none transition-colors ${errors[`contact_${i}`] ? "border-rose-500/60" : "border-slate-700 focus:border-indigo-500/60"}`}
+                            className={`w-full bg-[#FFFDF7] border rounded-lg px-3 py-2 text-sm text-[#14211D] placeholder-[#8E9893]/70 focus:outline-none focus-visible:outline-2 focus-visible:outline-[#FF5A36] focus-visible:outline-offset-2 transition-colors ${
+                              errors[`contact_${i}_name`]
+                                ? "border-[#FF5A36]"
+                                : "border-[#E2DDD0]"
+                            }`}
                           />
+                          {errors[`contact_${i}_name`] && (
+                            <p className="text-[11px] text-[#FF5A36] mt-1 font-mono">
+                              {errors[`contact_${i}_name`]}
+                            </p>
+                          )}
                         </div>
+
                         <div>
+                          <label
+                            htmlFor={`contact_email_${i}`}
+                            className="block text-xs font-bold text-[#14211D] mb-1"
+                          >
+                            Email nhận vé riêng <span className="text-[#FF5A36]">*</span>
+                          </label>
                           <input
+                            id={`contact_email_${i}`}
                             type="email"
+                            autoComplete="email"
+                            inputMode="email"
+                            placeholder="email@domain.com"
                             value={contacts[i]?.email || ""}
                             onChange={(e) => updateContact(i, { email: e.target.value })}
-                            placeholder="email@example.com"
-                            className={`w-full bg-slate-800 border rounded-lg px-3 py-2 text-sm text-white placeholder-slate-600 focus:outline-none transition-colors ${errors[`contact_${i}`] ? "border-rose-500/60" : "border-slate-700 focus:border-indigo-500/60"}`}
+                            className={`w-full bg-[#FFFDF7] border rounded-lg px-3 py-2 text-sm text-[#14211D] placeholder-[#8E9893]/70 focus:outline-none focus-visible:outline-2 focus-visible:outline-[#FF5A36] focus-visible:outline-offset-2 transition-colors ${
+                              errors[`contact_${i}_email`]
+                                ? "border-[#FF5A36]"
+                                : "border-[#E2DDD0]"
+                            }`}
                           />
+                          {errors[`contact_${i}_email`] && (
+                            <p className="text-[11px] text-[#FF5A36] mt-1 font-mono">
+                              {errors[`contact_${i}_email`]}
+                            </p>
+                          )}
                         </div>
                       </div>
-                      <input
-                        type="tel"
-                        value={contacts[i]?.phone || ""}
-                        onChange={(e) => updateContact(i, { phone: e.target.value })}
-                        placeholder="Số điện thoại (tùy chọn)"
-                        className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white placeholder-slate-600 focus:outline-none focus:border-indigo-500/60 transition-colors"
-                      />
-                      {errors[`contact_${i}`] && (
-                        <p className="text-xs text-rose-400">{errors[`contact_${i}`]}</p>
-                      )}
+
+                      <div>
+                        <label
+                          htmlFor={`contact_phone_${i}`}
+                          className="block text-xs font-medium text-[#6B8A7D] mb-1"
+                        >
+                          Số điện thoại (tùy chọn)
+                        </label>
+                        <input
+                          id={`contact_phone_${i}`}
+                          type="tel"
+                          autoComplete="tel"
+                          inputMode="tel"
+                          placeholder="0912 345 678"
+                          value={contacts[i]?.phone || ""}
+                          onChange={(e) => updateContact(i, { phone: e.target.value })}
+                          className="w-full bg-[#FFFDF7] border border-[#E2DDD0] rounded-lg px-3 py-2 text-sm text-[#14211D] placeholder-[#8E9893]/70 focus:outline-none focus-visible:outline-2 focus-visible:outline-[#FF5A36] focus-visible:outline-offset-2 transition-colors"
+                        />
+                      </div>
                     </div>
                   ))}
-                  <p className="text-xs text-slate-500">
-                    Mỗi người cần một email khác nhau — hệ thống chỉ cho phép 1 email đăng ký 1 lần cho mỗi sự kiện.
+                  <p className="text-xs text-[#8E9893] font-mono">
+                    * Lưu ý: Mỗi người tham gia cần email riêng biệt vì máy chủ chỉ phát hành 1 vé duy nhất cho mỗi địa chỉ email trong sự kiện này.
                   </p>
                 </div>
               ) : (
-                <div className="space-y-3">
+                /* Single Attendee Form */
+                <div className="space-y-4">
                   <div>
-                    <label className="block text-xs font-medium text-slate-400 mb-1.5">
-                      Họ và tên <span className="text-rose-400">*</span>
+                    <label
+                      htmlFor="single-name"
+                      className="block text-xs font-bold text-[#14211D] mb-1"
+                    >
+                      Họ và tên <span className="text-[#FF5A36]">*</span>
                     </label>
-                    <div className="relative">
-                      <svg
-                        className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500"
-                        width="16"
-                        height="16"
-                        viewBox="0 0 16 16"
-                        fill="none"
-                      >
-                        <circle cx="8" cy="5" r="3" stroke="currentColor" strokeWidth="1.5" />
-                        <path
-                          d="M2 14c0-3.314 2.686-6 6-6s6 2.686 6 6"
-                          stroke="currentColor"
-                          strokeWidth="1.5"
-                          strokeLinecap="round"
-                        />
-                      </svg>
-                      <input
-                        type="text"
-                        value={form.name}
-                        onChange={(e) => {
-                          setForm({ ...form, name: e.target.value });
-                          if (errors.name) setErrors({ ...errors, name: "" });
-                        }}
-                        placeholder="Nguyễn Văn An"
-                        className={`w-full bg-slate-800 border rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-600 focus:outline-none transition-colors ${errors.name ? "border-rose-500/60 focus:border-rose-500" : "border-slate-700 focus:border-indigo-500/60"}`}
-                      />
-                    </div>
+                    <input
+                      id="single-name"
+                      type="text"
+                      autoComplete="name"
+                      placeholder="Nguyễn Văn An"
+                      value={form.name}
+                      onChange={(e) => {
+                        setForm({ ...form, name: e.target.value });
+                        if (errors.name) setErrors({ ...errors, name: "" });
+                      }}
+                      className={`w-full bg-[#F4F1E8] border rounded-xl px-3.5 py-2.5 text-sm text-[#14211D] placeholder-[#8E9893]/70 focus:outline-none focus-visible:outline-2 focus-visible:outline-[#FF5A36] focus-visible:outline-offset-2 transition-colors ${
+                        errors.name ? "border-[#FF5A36]" : "border-[#E2DDD0]"
+                      }`}
+                    />
                     {errors.name && (
-                      <p className="mt-1 text-xs text-rose-400">{errors.name}</p>
+                      <p className="text-[11px] text-[#FF5A36] mt-1 font-mono">{errors.name}</p>
                     )}
                   </div>
 
                   <div>
-                    <label className="block text-xs font-medium text-slate-400 mb-1.5">
-                      Email nhận vé <span className="text-rose-400">*</span>
+                    <label
+                      htmlFor="single-email"
+                      className="block text-xs font-bold text-[#14211D] mb-1"
+                    >
+                      Email nhận mã vé QR <span className="text-[#FF5A36]">*</span>
                     </label>
-                    <div className="relative">
-                      <svg
-                        className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500"
-                        width="16"
-                        height="16"
-                        viewBox="0 0 16 16"
-                        fill="none"
-                      >
-                        <rect
-                          x="1"
-                          y="3"
-                          width="14"
-                          height="10"
-                          rx="2"
-                          stroke="currentColor"
-                          strokeWidth="1.5"
-                        />
-                        <path
-                          d="M1 5l7 5 7-5"
-                          stroke="currentColor"
-                          strokeWidth="1.5"
-                          strokeLinecap="round"
-                        />
-                      </svg>
-                      <input
-                        type="email"
-                        value={form.email}
-                        onChange={(e) => {
-                          setForm({ ...form, email: e.target.value });
-                          if (errors.email) setErrors({ ...errors, email: "" });
-                        }}
-                        placeholder="email@example.com"
-                        className={`w-full bg-slate-800 border rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-600 focus:outline-none transition-colors ${errors.email ? "border-rose-500/60 focus:border-rose-500" : "border-slate-700 focus:border-indigo-500/60"}`}
-                      />
-                    </div>
+                    <input
+                      id="single-email"
+                      type="email"
+                      autoComplete="email"
+                      inputMode="email"
+                      placeholder="nguyenvanan@example.com"
+                      value={form.email}
+                      onChange={(e) => {
+                        setForm({ ...form, email: e.target.value });
+                        if (errors.email) setErrors({ ...errors, email: "" });
+                      }}
+                      className={`w-full bg-[#F4F1E8] border rounded-xl px-3.5 py-2.5 text-sm text-[#14211D] placeholder-[#8E9893]/70 focus:outline-none focus-visible:outline-2 focus-visible:outline-[#FF5A36] focus-visible:outline-offset-2 transition-colors ${
+                        errors.email ? "border-[#FF5A36]" : "border-[#E2DDD0]"
+                      }`}
+                    />
                     {errors.email && (
-                      <p className="mt-1 text-xs text-rose-400">{errors.email}</p>
+                      <p className="text-[11px] text-[#FF5A36] mt-1 font-mono">{errors.email}</p>
                     )}
                   </div>
 
                   <div>
-                    <label className="block text-xs font-medium text-slate-400 mb-1.5">
-                      Số điện thoại{" "}
-                      <span className="text-slate-600 font-normal">(tùy chọn)</span>
+                    <label
+                      htmlFor="single-phone"
+                      className="block text-xs font-medium text-[#6B8A7D] mb-1"
+                    >
+                      Số điện thoại <span className="text-[#8E9893]">(tùy chọn)</span>
                     </label>
-                    <div className="relative">
-                      <svg
-                        className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500"
-                        width="16"
-                        height="16"
-                        viewBox="0 0 16 16"
-                        fill="none"
-                      >
-                        <rect
-                          x="4"
-                          y="1"
-                          width="8"
-                          height="14"
-                          rx="2"
-                          stroke="currentColor"
-                          strokeWidth="1.5"
-                        />
-                        <circle cx="8" cy="12" r="0.75" fill="currentColor" />
-                      </svg>
-                      <input
-                        type="tel"
-                        value={form.phone}
-                        onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                        placeholder="0912 345 678"
-                        className="w-full bg-slate-800 border border-slate-700 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-600 focus:outline-none focus:border-indigo-500/60 transition-colors"
-                      />
-                    </div>
+                    <input
+                      id="single-phone"
+                      type="tel"
+                      autoComplete="tel"
+                      inputMode="tel"
+                      placeholder="0912 345 678"
+                      value={form.phone}
+                      onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                      className="w-full bg-[#F4F1E8] border border-[#E2DDD0] rounded-xl px-3.5 py-2.5 text-sm text-[#14211D] placeholder-[#8E9893]/70 focus:outline-none focus-visible:outline-2 focus-visible:outline-[#FF5A36] focus-visible:outline-offset-2 transition-colors"
+                    />
                   </div>
                 </div>
               )}
 
-              <div className="grid grid-cols-2 gap-3">
+              {/* Organization & T-shirt Options */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
                 <div>
-                  <label className="block text-xs font-medium text-slate-400 mb-1.5">Size áo</label>
+                  <label
+                    htmlFor="select-tshirt"
+                    className="block text-xs font-bold text-[#14211D] mb-1"
+                  >
+                    Size áo sự kiện
+                  </label>
                   <select
+                    id="select-tshirt"
                     value={form.tshirt}
                     onChange={(e) => setForm({ ...form, tshirt: e.target.value })}
-                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500/60 transition-colors appearance-none cursor-pointer"
+                    className="w-full bg-[#F4F1E8] border border-[#E2DDD0] rounded-xl px-3.5 py-2.5 text-sm text-[#14211D] focus:outline-none focus-visible:outline-2 focus-visible:outline-[#FF5A36] focus-visible:outline-offset-2 transition-colors cursor-pointer"
                   >
                     {TSHIRT_SIZES.map((s) => (
                       <option key={s} value={s}>
-                        {s}
+                        Size {s}
                       </option>
                     ))}
                   </select>
                   {isGroup && (
-                    <p className="mt-1 text-[11px] text-slate-600">Áp dụng chung cho cả nhóm</p>
+                    <span className="text-[11px] text-[#8E9893] mt-0.5 block">
+                      Áp dụng chung cho cả nhóm
+                    </span>
                   )}
                 </div>
+
                 <div>
-                  <label className="block text-xs font-medium text-slate-400 mb-1.5">
-                    Tổ chức / Công ty
+                  <label
+                    htmlFor="input-org"
+                    className="block text-xs font-bold text-[#14211D] mb-1"
+                  >
+                    Tổ chức / Trường học
                   </label>
                   <input
+                    id="input-org"
                     type="text"
+                    placeholder="Đại học Công nghệ..."
                     value={form.org}
                     onChange={(e) => setForm({ ...form, org: e.target.value })}
-                    placeholder="Tên công ty..."
-                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white placeholder-slate-600 focus:outline-none focus:border-indigo-500/60 transition-colors"
+                    className="w-full bg-[#F4F1E8] border border-[#E2DDD0] rounded-xl px-3.5 py-2.5 text-sm text-[#14211D] placeholder-[#8E9893]/70 focus:outline-none focus-visible:outline-2 focus-visible:outline-[#FF5A36] focus-visible:outline-offset-2 transition-colors"
                   />
                 </div>
               </div>
 
-              {/* Anti-fraud agreement */}
-              <label
-                className={`flex gap-3 items-start p-4 rounded-xl border cursor-pointer transition-colors ${agreed ? "border-indigo-500/40 bg-indigo-500/8" : errors.agreed ? "border-rose-500/40 bg-rose-500/5" : "border-slate-700 bg-slate-800/40"}`}
+              {/* Accessible Agreement with Radix Checkbox */}
+              <div
+                className={`rounded-xl border p-4 transition-colors ${
+                  agreed
+                    ? "border-[#16845B]/40 bg-[#16845B]/10"
+                    : errors.agreed
+                      ? "border-[#FF5A36]/50 bg-[#FF5A36]/10"
+                      : "border-[#E2DDD0] bg-[#F4F1E8]"
+                }`}
               >
-                <div className="mt-0.5 flex-shrink-0">
-                  <div
-                    className={`w-5 h-5 rounded border-2 flex items-center justify-center transition-all ${agreed ? "bg-indigo-500 border-indigo-500" : "border-slate-600"}`}
-                    onClick={() => {
-                      setAgreed(!agreed);
-                      if (errors.agreed) setErrors({ ...errors, agreed: "" });
+                <div className="flex items-start gap-3">
+                  <Checkbox.Root
+                    id="checkout-agreement"
+                    checked={agreed}
+                    onCheckedChange={(checked) => {
+                      setAgreed(checked === true);
+                      if (errors.agreed) setErrors((prev) => ({ ...prev, agreed: "" }));
                     }}
+                    className="w-5 h-5 rounded-md border-2 border-[#8E9893] data-[state=checked]:bg-[#FF5A36] data-[state=checked]:border-[#FF5A36] flex items-center justify-center transition-colors focus-visible:outline-2 focus-visible:outline-[#FF5A36] focus-visible:outline-offset-2 cursor-pointer shrink-0 mt-0.5"
                   >
-                    {agreed && (
-                      <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
-                        <path
-                          d="M1.5 5l2.5 2.5 5-5"
-                          stroke="white"
-                          strokeWidth="2"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                      </svg>
-                    )}
-                  </div>
+                    <Checkbox.Indicator className="text-[#FFFDF7]">
+                      <Check size={14} weight="bold" />
+                    </Checkbox.Indicator>
+                  </Checkbox.Root>
+
+                  <label
+                    htmlFor="checkout-agreement"
+                    className="text-xs text-[#14211D] leading-relaxed cursor-pointer select-none"
+                  >
+                    Tôi xác nhận thông tin đăng ký là chính xác và hiểu rằng{" "}
+                    <strong className="text-[#FF5A36]">mỗi mã vé QR chỉ có giá trị 01 lần quét</strong>{" "}
+                    khi qua cổng soát vé. Nghiêm cấm chia sẻ, chuyển nhượng hoặc làm giả vé dưới mọi hình thức.
+                  </label>
                 </div>
-                <p className="text-xs text-slate-300 leading-relaxed">
-                  Tôi hiểu rằng{" "}
-                  <span className="text-indigo-400 font-semibold">
-                    vé QR này chỉ sử dụng 01 lần duy nhất
-                  </span>{" "}
-                  và sẽ bị vô hiệu hóa sau khi check-in. Nghiêm cấm sao chép, chia sẻ hoặc
-                  bán lại mã QR.
-                </p>
-              </label>
-              {errors.agreed && (
-                <p className="text-xs text-rose-400 -mt-2">{errors.agreed}</p>
-              )}
+                {errors.agreed && (
+                  <p className="text-[11px] text-[#FF5A36] mt-2 font-mono pl-8">
+                    {errors.agreed}
+                  </p>
+                )}
+              </div>
             </div>
           )}
 
           {/* STEP 3: Processing */}
           {step === 3 && (
-            <div className="flex flex-col items-center justify-center py-12 gap-6 fade-up">
-              {processing ? (
-                <>
-                  <div className="relative w-20 h-20">
-                    <svg
-                      className="spin-slow absolute inset-0"
-                      viewBox="0 0 80 80"
-                      fill="none"
-                    >
-                      <circle
-                        cx="40"
-                        cy="40"
-                        r="36"
-                        stroke="url(#grad)"
-                        strokeWidth="3"
-                        strokeLinecap="round"
-                        strokeDasharray="60 160"
-                      />
-                      <defs>
-                        <linearGradient id="grad" x1="0" y1="0" x2="80" y2="80" gradientUnits="userSpaceOnUse">
-                          <stop stopColor="#6366f1" />
-                          <stop offset="1" stopColor="#8b5cf6" />
-                        </linearGradient>
-                      </defs>
-                    </svg>
-                    <div className="absolute inset-0 flex items-center justify-center">
-                      <div className="w-12 h-12 rounded-full bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center">
-                        <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
-                          <path
-                            d="M3 10a7 7 0 1014 0A7 7 0 003 10z"
-                            stroke="white"
-                            strokeWidth="1.5"
-                          />
-                          <path
-                            d="M10 7v3l2 2"
-                            stroke="white"
-                            strokeWidth="1.5"
-                            strokeLinecap="round"
-                          />
-                        </svg>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="text-center">
-                    <p className="font-bold text-white text-lg">Đang tạo vé QR...</p>
-                    <p className="text-sm text-slate-400 mt-1">
-                      {processingProgress.total > 1
-                        ? `Đã xử lý ${processingProgress.done}/${processingProgress.total} người`
-                        : "Mã bảo mật HMAC đang được ký"}
-                    </p>
-                  </div>
-                  <div className="flex gap-1.5">
-                    {[0, 1, 2].map((i) => (
-                      <div
-                        key={i}
-                        className="w-2 h-2 rounded-full bg-indigo-500"
-                        style={{
-                          animation: `badge-blink 1.2s ease-in-out infinite`,
-                          animationDelay: `${i * 0.2}s`,
-                        }}
-                      />
-                    ))}
-                  </div>
-                </>
-              ) : null}
+            <div className="py-12 flex flex-col items-center justify-center text-center space-y-5">
+              <div className="relative w-20 h-20 flex items-center justify-center">
+                <CircleNotch size={64} className="animate-spin text-[#FF5A36]" weight="bold" />
+                <div className="absolute inset-0 flex items-center justify-center">
+                  <Ticket size={24} className="text-[#16845B]" weight="duotone" />
+                </div>
+              </div>
+
+              <div>
+                <h4 className="text-xl font-black text-[#14211D] tracking-tight">
+                  Đang Tạo Mã Vé QR An Toàn
+                </h4>
+                <p className="text-sm text-[#8E9893] mt-1 font-mono">
+                  {processingProgress.total > 1
+                    ? `Đang ký số & xuất vé: ${processingProgress.done}/${processingProgress.total} người...`
+                    : "Đang mã hóa chữ ký số HMAC-SHA256..."}
+                </p>
+              </div>
+
+              <div className="flex gap-1.5 pt-2">
+                {[0, 1, 2].map((i) => (
+                  <div
+                    key={i}
+                    className="w-2.5 h-2.5 rounded-full bg-[#C7F36B] border border-[#16845B]"
+                    style={{
+                      animation: "pulse 1.2s ease-in-out infinite",
+                      animationDelay: `${i * 0.2}s`,
+                    }}
+                  />
+                ))}
+              </div>
             </div>
           )}
         </div>
 
-        {/* Footer actions */}
+        {/* Footer Actions */}
         {step < 3 && (
-          <div className="flex gap-3 px-6 py-4 border-t border-slate-800 flex-shrink-0">
+          <div className="px-6 py-4 border-t border-[#E2DDD0] bg-[#FFFDF7] flex items-center gap-3 shrink-0">
             {step === 1 ? (
               <>
                 <button
-                  onClick={onClose}
-                  className="flex-1 py-3 rounded-xl border border-slate-700 text-slate-300 font-semibold text-sm hover:bg-slate-800 transition-colors"
+                  type="button"
+                  onClick={handleSafeClose}
+                  className="flex-1 py-3 px-4 rounded-xl border border-[#E2DDD0] text-[#14211D] font-bold text-sm hover:bg-[#F4F1E8] transition-colors cursor-pointer min-h-[48px]"
                 >
-                  Quay lại
+                  Đóng
                 </button>
                 <button
+                  type="button"
                   onClick={() => setStep(2)}
-                  className="flex-[2] py-3 rounded-xl bg-gradient-to-r from-indigo-500 to-violet-600 text-white font-bold text-sm hover:from-indigo-400 hover:to-violet-500 transition-all active:scale-[0.98] shadow-lg shadow-indigo-500/25"
+                  className="flex-[2] py-3 px-4 rounded-xl bg-[#FF5A36] hover:bg-[#e04a28] text-[#FFFDF7] font-bold text-sm transition-all active:scale-[0.98] shadow-md shadow-[#FF5A36]/20 flex items-center justify-center gap-2 cursor-pointer min-h-[48px]"
                 >
-                  Tiếp theo →
+                  <span>Tiếp Tục Điền Thông Tin</span>
+                  <ArrowRight size={16} weight="bold" />
                 </button>
               </>
             ) : (
               <>
                 <button
+                  type="button"
                   onClick={() => setStep(1)}
-                  className="flex-1 py-3 rounded-xl border border-slate-700 text-slate-300 font-semibold text-sm hover:bg-slate-800 transition-colors"
+                  className="flex-1 py-3 px-4 rounded-xl border border-[#E2DDD0] text-[#14211D] font-bold text-sm hover:bg-[#F4F1E8] transition-colors flex items-center justify-center gap-1.5 cursor-pointer min-h-[48px]"
                 >
-                  ← Quay lại
+                  <ArrowLeft size={16} weight="bold" />
+                  <span>Quay lại</span>
                 </button>
                 <button
+                  type="button"
                   onClick={handleConfirm}
-                  className="flex-[2] py-3 rounded-xl bg-gradient-to-r from-indigo-500 to-violet-600 text-white font-bold text-sm hover:from-indigo-400 hover:to-violet-500 transition-all active:scale-[0.98] shadow-lg shadow-indigo-500/25"
+                  className="flex-[2] py-3 px-4 rounded-xl bg-[#FF5A36] hover:bg-[#e04a28] text-[#FFFDF7] font-bold text-sm transition-all active:scale-[0.98] shadow-md shadow-[#FF5A36]/20 flex items-center justify-center gap-2 cursor-pointer min-h-[48px]"
                 >
-                  XÁC NHẬN ĐĂNG KÝ ✓
+                  <Check size={18} weight="bold" />
+                  <span>Xác Nhận Đăng Ký Vé</span>
                 </button>
               </>
             )}

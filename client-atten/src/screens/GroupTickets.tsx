@@ -38,10 +38,10 @@ export default function GroupTickets({ event, result, onBack }: Props) {
               <path d="M6 14l5.5 5.5L22 8" stroke="white" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           </div>
-          <h1 className="text-2xl font-black text-white">
+          <h1 className="text-2xl font-black text-[#14211D]">
             Đã đăng ký {result.succeeded.length} vé thành công
           </h1>
-          <p className="text-slate-400 text-sm mt-1">
+          <p className="text-[#8E9893] text-sm mt-1">
             {event.name} · {formatDateLabel(event.startAt)}
           </p>
         </div>
@@ -51,21 +51,21 @@ export default function GroupTickets({ event, result, onBack }: Props) {
           {result.succeeded.map((a, i) => (
             <div
               key={a.attendeeId}
-              className="rounded-2xl bg-slate-800/60 border border-slate-700/60 p-4 flex items-center gap-4"
+              className="rounded-2xl bg-[#FFFDF7] border border-[#E2DDD0] p-4 flex items-center gap-4 shadow-xs"
             >
               <img
                 src={a.qrDataUrl}
                 alt="Mã QR"
-                className="w-14 h-14 rounded-lg bg-white p-1 flex-shrink-0"
+                className="w-14 h-14 rounded-lg bg-white p-1 flex-shrink-0 border border-[#E2DDD0]"
               />
               <div className="flex-1 min-w-0">
-                <p className="font-bold text-white text-sm truncate">{a.name}</p>
-                <p className="text-xs text-slate-400 truncate">{a.email}</p>
-                <p className="text-xs text-indigo-400 font-medium mt-0.5">{a.ticketName}</p>
+                <p className="font-bold text-[#14211D] text-sm truncate">{a.name}</p>
+                <p className="text-xs text-[#8E9893] truncate">{a.email}</p>
+                <p className="text-xs text-[#FF5A36] font-mono font-medium mt-0.5">{a.ticketName}</p>
               </div>
               <button
                 onClick={() => setViewingIndex(i)}
-                className="flex-shrink-0 px-3.5 py-2 rounded-xl bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 text-xs font-semibold hover:bg-indigo-500/25 transition-colors"
+                className="flex-shrink-0 px-3.5 py-2 rounded-xl bg-[#FF5A36]/15 border border-[#FF5A36]/30 text-[#FF5A36] text-xs font-bold hover:bg-[#FF5A36]/25 transition-colors cursor-pointer"
               >
                 Xem vé
               </button>
@@ -76,21 +76,21 @@ export default function GroupTickets({ event, result, onBack }: Props) {
         {/* Danh sách vé thất bại (nếu có) */}
         {result.failed.length > 0 && (
           <div className="rounded-2xl border border-rose-500/30 bg-rose-500/5 p-4 space-y-3 fade-up">
-            <p className="font-semibold text-rose-400 text-sm">
+            <p className="font-semibold text-rose-500 text-sm">
               {result.failed.length} vé chưa đăng ký được
             </p>
             <div className="space-y-2">
               {result.failed.map((f, i) => (
-                <div key={i} className="rounded-xl bg-slate-900/40 p-3 text-xs">
-                  <p className="text-white font-medium">
+                <div key={i} className="rounded-xl bg-[#FFFDF7] border border-[#E2DDD0] p-3 text-xs">
+                  <p className="text-[#14211D] font-medium">
                     {f.fullName || "(chưa có tên)"} · {f.ticketName}
                   </p>
-                  <p className="text-slate-500">{f.email || "(chưa có email)"}</p>
-                  <p className="text-rose-400 mt-1">{f.message}</p>
+                  <p className="text-[#8E9893]">{f.email || "(chưa có email)"}</p>
+                  <p className="text-rose-500 mt-1">{f.message}</p>
                 </div>
               ))}
             </div>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-[#8E9893]">
               Quay lại trang sự kiện và đăng ký lại riêng cho những người này (vd sửa email trùng, hoặc thử lại nếu vé vừa hết chỗ).
             </p>
           </div>
@@ -98,7 +98,7 @@ export default function GroupTickets({ event, result, onBack }: Props) {
 
         <button
           onClick={onBack}
-          className="w-full py-3.5 rounded-2xl bg-violet-500/10 border border-violet-500/30 hover:bg-violet-500/18 transition-all text-violet-300 font-semibold text-sm flex items-center justify-center gap-2 active:scale-[0.98] fade-up"
+          className="w-full py-3.5 rounded-xl bg-[#FFFDF7] border-2 border-[#14211D] hover:bg-[#F4F1E8] transition-all text-[#14211D] font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.98] shadow-sm"
         >
           ← Về trang sự kiện
         </button>

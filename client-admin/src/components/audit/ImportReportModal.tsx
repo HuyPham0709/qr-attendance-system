@@ -1,5 +1,4 @@
 import React, { ChangeEvent, useState } from 'react'
-import * as XLSX from 'xlsx'
 import { Modal } from '../ui/Modal'
 import { Button } from '../ui/Button'
 import { importAuditLogs } from '../../services/auditService'
@@ -21,8 +20,9 @@ export function ImportReportModal({ open, onClose, onImported }: ImportReportMod
     if (!selected) return
     setFile(selected); setError('')
     const reader = new FileReader()
-    reader.onload = result => {
+    reader.onload = async result => {
       try {
+        const XLSX = await import('xlsx')
         const workbook = XLSX.read(result.target?.result, { type: 'array' })
         const sheet = workbook.Sheets[workbook.SheetNames[0]]
         setPreviewCount(XLSX.utils.sheet_to_json(sheet).length)

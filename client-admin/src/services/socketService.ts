@@ -8,19 +8,29 @@ export interface CheckinUpdate {
   gate?: string
 }
 
-const socket: Socket = io('http://localhost:5000', {
+const socket: Socket = io(import.meta.env.VITE_API_URL || 'http://localhost:5000', {
   autoConnect: false,
   withCredentials: true,
 })
 
-export function joinEvent(eventId: string, onCheckin: (update: CheckinUpdate) => void) {
+export function joinEvent(eventId: string, onCheckin: (update: CheckinUpdate) => void, onConnection?: (connected: boolean) => void) {
+  const handleConnect = () => {
+    socket.emit('event:join', eventId, (result: { ok: boolean }) => onConnection?.(Boolean(result?.ok)))
+  }
+  const handleDisconnect = () => onConnection?.(false)
+  socket.on('connect', handleConnect)
+  socket.on('disconnect', handleDisconnect)
+  socket.on('connect_error', handleDisconnect)
   socket.connect()
-  socket.emit('event:join', eventId)
+  if (socket.connected) handleConnect()
   socket.on('checkin:new', onCheckin)
 
   return () => {
     socket.emit('event:leave', eventId)
     socket.off('checkin:new', onCheckin)
+    socket.off('connect', handleConnect)
+    socket.off('disconnect', handleDisconnect)
+    socket.off('connect_error', handleDisconnect)
     socket.disconnect()
   }
 }

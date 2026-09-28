@@ -48,6 +48,7 @@ async function listTicketTypes(req, res, next) {
     const skip = (page - 1) * limit;
 
     const filter = { isActive: { $ne: false } };
+    if (!req.user || req.query.public === '1') filter.price = 0;
 
     if (eventId) {
       if (!mongoose.Types.ObjectId.isValid(eventId)) {
@@ -95,7 +96,7 @@ async function getTicketTypeById(req, res, next) {
     }
 
     const ticketType = await TicketType.findOne({ _id: id, isActive: { $ne: false } }).populate('eventId', 'name organizationId').lean();
-    if (!ticketType) {
+    if (!ticketType || (!req.user && ticketType.price > 0)) {
       return fail(res, 404, 'Không tìm thấy loại vé', 'TICKET_TYPE_NOT_FOUND');
     }
 

@@ -3,7 +3,7 @@
 // Router cho TicketType CRUD
 
 const express = require('express');
-const { authenticate, authorize } = require('../middlewares/auth.middleware');
+const { authenticate, optionalAuthenticate, authorize } = require('../middlewares/auth.middleware');
 const { validate } = require('../middlewares/validate.middleware');
 const { createTicketTypeSchema, updateTicketTypeSchema } = require('../validators/ticketType.validator');
 const {
@@ -16,11 +16,14 @@ const {
 
 const router = express.Router();
 
-// GET /api/ticket-types - public
-router.get('/', listTicketTypes);
+// GET /api/ticket-types - public, nhưng gắn optionalAuthenticate() cùng lý
+// do event.routes.js: controller có nhánh check req.user.role === 'organizer'
+// để chặn xem ticket type của event không phải tổ chức mình, trước đây
+// req.user luôn undefined nên nhánh đó không bao giờ chạy.
+router.get('/', optionalAuthenticate, listTicketTypes);
 
-// GET /api/ticket-types/:id - public
-router.get('/:id', getTicketTypeById);
+// GET /api/ticket-types/:id - public, cùng lý do trên.
+router.get('/:id', optionalAuthenticate, getTicketTypeById);
 
 // POST /api/ticket-types - chỉ organizer/super_admin
 router.post(

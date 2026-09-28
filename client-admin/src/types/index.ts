@@ -1,6 +1,6 @@
 export type Screen = 'login' | 'dashboard' | 'events' | 'attendees' | 'staff-audit' | 'organizations'
 export type OrgStatus = 'Active' | 'Locked' | 'Pending'
-export type StatusBadgeType = 'Registered' | 'Checked-in' | 'Revoked' | 'Offline Pending'
+export type StatusBadgeType = 'Registered' | 'Checked-in' | 'Revoked' | 'Offline Pending' | 'No Show'
 export type EventStatus = 'Draft' | 'Published' | 'Ongoing'
 export type ScanResult = 'Success' | 'Duplicate' | 'Expired QR' | 'Wrong Geo' | 'Revoked'
 

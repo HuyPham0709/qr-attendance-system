@@ -6,6 +6,8 @@
 
 const mongoose = require('mongoose');
 const Event = require('../models/Event.model');
+const User = require('../models/User.model');
+const { ensureEventAccess } = require('../middlewares/auth.middleware');
 const { ok, fail } = require('../utils/apiResponse');
 
 /**
@@ -15,6 +17,7 @@ const { ok, fail } = require('../utils/apiResponse');
 async function createEvent(req, res, next) {
   try {
     const payload = req.body;
+    if (!req.user.organizationId) return fail(res, 403, 'Organizer chưa được gán tổ chức', 'NO_ORGANIZATION');
     payload.organizationId = req.user.organizationId;
 
     const event = await Event.create(payload);
@@ -34,10 +37,24 @@ async function listEvents(req, res, next) {
     const limit = Math.min(100, parseInt(req.query.limit) || 10);
     const skip = (page - 1) * limit;
 
-    const filter = { status: { $ne: 'cancelled' } };
+    // Khách và attendee chỉ được xem sự kiện công khai, kể cả khi tự gửi ?status.
+    // Organizer xem tổ chức mình, scanner chỉ xem sự kiện được gán.
+    let filter;
+    if (!req.user || !['organizer', 'super_admin', 'scanner_staff'].includes(req.user.role)) {
+      filter = { status: { $in: ['published', 'ongoing'] } };
+    } else if (req.query.status) {
+      filter = { status: { $in: String(req.query.status).split(',').map((s) => s.trim()).filter(Boolean) } };
+    } else {
+      filter = {};
+    }
 
     if (req.user && req.user.role === 'organizer') {
+      if (!req.user.organizationId) return fail(res, 403, 'Organizer chưa được gán tổ chức', 'NO_ORGANIZATION');
       filter.organizationId = req.user.organizationId;
+    }
+    if (req.user?.role === 'scanner_staff') {
+      const staff = await User.findById(req.user.id).select('assignedEvents').lean();
+      filter._id = { $in: staff?.assignedEvents || [] };
     }
 
     const events = await Event.find(filter)
@@ -74,9 +91,16 @@ async function getEventById(req, res, next) {
       return fail(res, 404, 'Không tìm thấy sự kiện', 'EVENT_NOT_FOUND');
     }
 
-    if (req.user && req.user.role === 'organizer' && 
-        event.organizationId.toString() !== req.user.organizationId.toString()) {
+    if (req.user?.role === 'organizer' &&
+        (!req.user.organizationId || String(event.organizationId) !== String(req.user.organizationId))) {
       return fail(res, 403, 'Bạn không có quyền xem sự kiện này', 'FORBIDDEN');
+    }
+    if (req.user?.role === 'scanner_staff' && !(await ensureEventAccess(req.user, id))) {
+      return fail(res, 403, 'Bạn không được gán vào sự kiện này', 'FORBIDDEN');
+    }
+
+    if ((!req.user || !['organizer', 'super_admin', 'scanner_staff'].includes(req.user.role)) && !['published', 'ongoing'].includes(event.status)) {
+      return fail(res, 404, 'Không tìm thấy sự kiện', 'EVENT_NOT_FOUND');
     }
 
     return ok(res, event);
@@ -103,14 +127,20 @@ async function updateEventById(req, res, next) {
       return fail(res, 404, 'Không tìm thấy sự kiện', 'EVENT_NOT_FOUND');
     }
 
-    if (req.user.role === 'organizer' && 
-        event.organizationId.toString() !== req.user.organizationId.toString()) {
+    if (req.user.role === 'organizer' &&
+        (!req.user.organizationId || String(event.organizationId) !== String(req.user.organizationId))) {
       return fail(res, 403, 'Bạn không có quyền sửa sự kiện này', 'FORBIDDEN');
+    }
+
+    if (event.status === 'cancelled') return fail(res, 409, 'Sự kiện đã hủy, không thể chỉnh sửa', 'EVENT_CANCELLED');
+    if (payload.status === 'cancelled') return fail(res, 400, 'Hãy dùng thao tác Hủy để lưu dấu vết', 'USE_CANCEL_ACTION');
+    if ((payload.settings?.requireGeoFence ?? event.settings?.requireGeoFence) && !(payload.location?.geo ?? event.location?.geo)) {
+      return fail(res, 400, 'Geo-fence cần tọa độ sự kiện', 'GEO_REQUIRED');
     }
 
     delete payload.organizationId;
 
-    const updated = await Event.findByIdAndUpdate(id, payload, { new: true, runValidators: true });
+    const updated = await Event.findByIdAndUpdate(id, payload, { returnDocument: 'after', runValidators: true });
     return ok(res, updated);
   } catch (err) {
     next(err);
@@ -134,15 +164,17 @@ async function deleteEventById(req, res, next) {
       return fail(res, 404, 'Không tìm thấy sự kiện', 'EVENT_NOT_FOUND');
     }
 
-    if (req.user.role === 'organizer' && 
-        event.organizationId.toString() !== req.user.organizationId.toString()) {
+    if (req.user.role === 'organizer' &&
+        (!req.user.organizationId || String(event.organizationId) !== String(req.user.organizationId))) {
       return fail(res, 403, 'Bạn không có quyền xóa sự kiện này', 'FORBIDDEN');
     }
 
+    if (event.status === 'cancelled') return ok(res, { message: 'Sự kiện đã được hủy trước đó', data: event });
+
     const deleted = await Event.findByIdAndUpdate(
       id,
-      { status: 'cancelled' },
-      { new: true }
+      { status: 'cancelled', cancelledAt: new Date(), cancelledBy: req.user.id },
+      { returnDocument: 'after' }
     );
 
     return ok(res, { message: 'Sự kiện đã bị hủy', data: deleted });

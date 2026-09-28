@@ -1,194 +1,137 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap');
-@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap');
 @import 'tailwindcss';
 
 @theme {
-  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
-  --font-mono: 'JetBrains Mono', monospace;
-}
+  --color-ink: #14211D;
+  --color-ink-muted: #48534E;
+  --color-ink-faint: #8E9893;
+  --color-canvas: #F4F1E8;
+  --color-canvas-subtle: #ECE8DD;
+  --color-paper: #FFFDF7;
+  --color-signal: #FF5A36;
+  --color-signal-hover: #E84824;
+  --color-lime: #C7F36B;
+  --color-lime-muted: #EBF8D0;
+  --color-success: #16845B;
+  --color-success-bg: #EAF6F0;
+  --color-warning: #C97812;
+  --color-warning-bg: #FDF4E7;
+  --color-danger: #C63D3D;
+  --color-danger-bg: #FCEEEE;
+  --color-border-subtle: #E2DDD0;
+  --color-border-strong: #14211D;
 
-html,
-body,
-#root {
-  height: 100%;
-}
-
-body {
-  font-family: 'Inter', system-ui, -apple-system, sans-serif;
-  background-color: #0f172a;
-  color: #f1f5f9;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+  --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'Space Mono', 'JetBrains Mono', monospace;
 }
 
 * {
-  scrollbar-width: thin;
-  scrollbar-color: rgba(99, 102, 241, 0.25) transparent;
+  box-sizing: border-box;
 }
 
-*::-webkit-scrollbar {
-  width: 4px;
-  height: 4px;
+html, body, #root {
+  min-height: 100%;
 }
 
-*::-webkit-scrollbar-thumb {
-  background: rgba(99, 102, 241, 0.3);
-  border-radius: 2px;
+body {
+  font-family: var(--font-sans);
+  background-color: #F4F1E8;
+  color: #14211D;
+  -webkit-font-smoothing: antialiased;
 }
 
-@keyframes glow-pulse {
-  0%, 100% {
-    filter: drop-shadow(0 0 8px rgba(99, 102, 241, 0.55))
-      drop-shadow(0 0 22px rgba(139, 92, 246, 0.3));
-  }
-  50% {
-    filter: drop-shadow(0 0 18px rgba(99, 102, 241, 0.95))
-      drop-shadow(0 0 44px rgba(139, 92, 246, 0.6));
-  }
+/* Custom Scrollbar */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #D5CEBD;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #B3AAA0;
 }
 
-@keyframes scan-ring {
-  0%, 100% {
-    box-shadow:
-      0 0 0 2px rgba(99, 102, 241, 0.5),
-      0 0 18px rgba(99, 102, 241, 0.3),
-      0 0 36px rgba(139, 92, 246, 0.15);
-  }
-  50% {
-    box-shadow:
-      0 0 0 3px rgba(99, 102, 241, 0.9),
-      0 0 28px rgba(99, 102, 241, 0.65),
-      0 0 56px rgba(139, 92, 246, 0.35);
-  }
+/* Editorial Ticket Perforation & Notches */
+.ticket-perforation {
+  border-bottom: 2px dashed #D5CEBD;
 }
 
-@keyframes shimmer-sweep {
-  0% {
-    transform: translateX(-200%) skewX(-12deg);
-  }
-  100% {
-    transform: translateX(300%) skewX(-12deg);
-  }
+.ticket-stub {
+  position: relative;
+  background: #FFFDF7;
 }
 
-@keyframes badge-blink {
-  0%, 100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.45;
-  }
+.ticket-stub::before,
+.ticket-stub::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  width: 20px;
+  height: 20px;
+  background-color: #F4F1E8;
+  border-radius: 50%;
+  transform: translateY(-50%);
+  z-index: 10;
 }
 
-@keyframes slide-up {
-  from {
-    transform: translateY(100%);
-    opacity: 0;
-  }
-  to {
-    transform: translateY(0);
-    opacity: 1;
-  }
+.ticket-stub::before {
+  left: -10px;
+  box-shadow: inset -1px 0 0 #E2DDD0;
 }
 
-@keyframes modal-in {
-  from {
-    opacity: 0;
-    transform: scale(0.96) translateY(10px);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1) translateY(0);
+.ticket-stub::after {
+  right: -10px;
+  box-shadow: inset 1px 0 0 #E2DDD0;
+}
+
+/* Accessible focus */
+:focus-visible {
+  outline: 2px solid #FF5A36;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }
 
-@keyframes fade-up {
-  from {
-    opacity: 0;
-    transform: translateY(14px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+.theme-toggle {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 40px; height: 40px; flex: none; cursor: pointer;
+  border: 1px solid #d5cebd; border-radius: 12px;
+  background: #fffdf7; color: #14211d;
 }
+.theme-toggle:hover { border-color: #ff5a36; }
 
-@keyframes counter-bounce {
-  0% {
-    transform: scale(1);
-  }
-  35% {
-    transform: scale(1.3);
-  }
-  70% {
-    transform: scale(0.92);
-  }
-  100% {
-    transform: scale(1);
-  }
-}
-
-@keyframes toast-slide {
-  from {
-    opacity: 0;
-    transform: translateY(20px) scale(0.96);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-@keyframes spin-slow {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@keyframes orbit {
-  from {
-    stroke-dashoffset: 240;
-  }
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-
-.glow-pulse {
-  animation: glow-pulse 2s ease-in-out infinite;
-}
-
-.scan-ring-anim {
-  animation: scan-ring 2s ease-in-out infinite;
-}
-
-.badge-blink {
-  animation: badge-blink 1.4s ease-in-out infinite;
-}
-
-.slide-up {
-  animation: slide-up 0.38s cubic-bezier(0.2, 0, 0, 1) both;
-}
-
-.modal-in {
-  animation: modal-in 0.32s cubic-bezier(0.34, 1.2, 0.64, 1) both;
-}
-
-.fade-up {
-  animation: fade-up 0.4s ease-out both;
-}
-
-.toast-slide {
-  animation: toast-slide 0.3s cubic-bezier(0.34, 1.2, 0.64, 1) both;
-}
-
-.counter-bounce {
-  animation: counter-bounce 0.3s cubic-bezier(0.34, 1.56, 0.64, 1) both;
-}
-
-.spin-slow {
-  animation: spin-slow 3s linear infinite;
-}
+html[data-theme='dark'] body { background: #0c1714; color: #eaf3ee; }
+html[data-theme='dark'] .theme-toggle { background: #1c3029; border-color: #3b5549; color: #eaf3ee; }
+html[data-theme='dark'] [class*='bg-[#FFFDF7]'],
+html[data-theme='dark'] [class*='bg-[#F4F1E8]'],
+html[data-theme='dark'] [class*='bg-[#ECE8DD]'],
+html[data-theme='dark'] [class~='bg-slate-50'],
+html[data-theme='dark'] [class~='bg-white'] { background-color: #192a24 !important; }
+html[data-theme='dark'] [class*='border-[#E2DDD0]'],
+html[data-theme='dark'] [class*='border-slate-200'] { border-color: #3b5549 !important; }
+html[data-theme='dark'] [class*='text-[#14211D]'],
+html[data-theme='dark'] [class~='text-slate-800'],
+html[data-theme='dark'] [class~='text-slate-900'] { color: #eaf3ee !important; }
+html[data-theme='dark'] [class*='text-[#48534E]'],
+html[data-theme='dark'] [class~='text-slate-700'],
+html[data-theme='dark'] [class~='text-slate-600'] { color: #bdd0c4 !important; }
+html[data-theme='dark'] [class*='text-[#8E9893]'],
+html[data-theme='dark'] [class~='text-slate-500'] { color: #9eb5a7 !important; }
+/* Keep dark ink on the lime stock badge and soften the selected ticket surface. */
+html[data-theme='dark'] .ticket-availability-badge { color: #14211d !important; background-color: #b4df62 !important; }
+html[data-theme='dark'] .ticket-option { background-color: #20352c !important; }
+html[data-theme='dark'] .ticket-option [class*='text-[#14211D]'] { color: #d5e4d8 !important; }
+html[data-theme='dark'] .ticket-stub,
+html[data-theme='dark'] .ticket-notch-left::before,
+html[data-theme='dark'] .ticket-notch-right::after { background: #192a24; }
+html[data-theme='dark'] input, html[data-theme='dark'] select, html[data-theme='dark'] textarea { color-scheme: dark; }

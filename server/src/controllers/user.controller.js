@@ -192,6 +192,24 @@ async function assignEvents(req, res, next) {
     }
 
     const { eventIds } = req.body;
+
+    // ĐÃ VÁ: trước đây eventIds từ body được gán thẳng vào assignedEvents,
+    // không check các eventId đó có thuộc organizationId của Organizer hay
+    // không. Qua UI thì an toàn (dropdown event đã lọc theo org), nhưng
+    // gọi thẳng API thì 1 Organizer có thể gán scanner của mình vào event
+    // của tổ chức KHÁC — kết hợp với ensureEventAccess() sẽ khiến scanner
+    // đó có quyền check-in cho event ngoài tổ chức mình quản lý.
+    if (req.user.role === 'organizer' && Array.isArray(eventIds) && eventIds.length > 0) {
+      const validEventIds = await Event.find({
+        _id: { $in: eventIds },
+        organizationId: req.user.organizationId
+      }).distinct('_id');
+
+      if (validEventIds.length !== new Set(eventIds.map(String)).size) {
+        return fail(res, 403, 'Một hoặc nhiều sự kiện không thuộc tổ chức của bạn', 'FORBIDDEN');
+      }
+    }
+
     user.assignedEvents = eventIds || [];
     await user.save();
 

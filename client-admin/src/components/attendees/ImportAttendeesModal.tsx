@@ -1,5 +1,4 @@
 import React, { useState, ChangeEvent } from 'react'
-import * as XLSX from 'xlsx'
 import { Modal } from '../ui/Modal'
 import { Button } from '../ui/Button'
 import { AttendeeItem } from '../../types'
@@ -26,8 +25,9 @@ export function ImportAttendeesModal({ open, onClose, onImportComplete, eventId 
     setFile(selectedFile)
     const reader = new FileReader()
 
-    reader.onload = (evt) => {
+    reader.onload = async (evt) => {
       try {
+        const XLSX = await import('xlsx')
         const dataBuffer = evt.target?.result
         const workbook = XLSX.read(dataBuffer, { type: 'binary' })
         const sheetName = workbook.SheetNames[0]
@@ -36,26 +36,28 @@ export function ImportAttendeesModal({ open, onClose, onImportComplete, eventId 
 
         // Map dữ liệu Excel thành kiểu AttendeeItem tương thích
         const mappedAttendees: AttendeeItem[] = rawJson.map((row, index) => {
-          const rawStatus = (row['Trạng Thái'] || row['Status'] || row['status'] || '').toString().toLowerCase()
+          const rawStatus = (row['Trạng Thái'] || row['Trạng thái'] || row['Status'] || row['status'] || '').toString().toLowerCase()
           let status: AttendeeItem['status'] = 'Registered'
 
           if (rawStatus.includes('check') || rawStatus === 'checked_in') {
             status = 'Checked-in'
-          } else if (rawStatus.includes('revoke') || rawStatus === 'cancelled') {
+          } else if (rawStatus.includes('revoke') || rawStatus === 'cancelled' || rawStatus.includes('thu hồi')) {
             status = 'Revoked'
+          } else if (rawStatus === 'no_show' || rawStatus.includes('vắng mặt')) {
+            status = 'No Show'
           } else if (rawStatus.includes('offline') || rawStatus.includes('pending')) {
             status = 'Offline Pending'
           }
 
           return {
             id: Date.now() + index,
-            name: row['Họ tên'] || row['Họ và Tên'] || row['fullName'] || row['Name'] || 'Chưa đặt tên',
+            name: row['Họ tên'] || row['Họ và Tên'] || row['Họ và tên'] || row['fullName'] || row['Name'] || 'Chưa đặt tên',
             email: row['Email'] || row['email'] || '',
             ticket: row['Loại vé'] || row['Loại Vé'] || row['ticket'] || 'General Admission',
-            qrVersion: Number(row['QR Version'] || row['qrVersion'] || 1),
+            qrVersion: Number(row['Phiên bản QR'] || row['QR Version'] || row['qrVersion'] || 1),
             status: status,
-            timestamp: row['Thời gian check-in'] || row['timestamp'] || '--',
-            gate: row['Cổng'] || row['gate'] || '--'
+            timestamp: row['Thời gian điểm danh'] || row['Thời gian check-in'] || row['timestamp'] || '--',
+            gate: row['Cổng soát vé'] || row['Cổng'] || row['gate'] || '--'
           }
         })
 
@@ -86,8 +88,12 @@ export function ImportAttendeesModal({ open, onClose, onImportComplete, eventId 
         gate: a.checkIn?.gate || '--'
       }))
       onImportComplete(`Đã nhập thành công ${result.imported}/${result.imported + result.failed} người tham dự!`, mapped as any)
-      handleReset()
-      onClose()
+      if (result.failed) {
+        setError(`${result.failed} dòng lỗi: ${result.errors.slice(0, 5).map(item => `dòng ${item.row}: ${item.error}`).join('; ')}`)
+      } else {
+        handleReset()
+        onClose()
+      }
     } catch (err: any) {
       setError(err.message || 'Import thất bại')
     } finally {

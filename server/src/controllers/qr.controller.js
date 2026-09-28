@@ -4,6 +4,7 @@ const mongoose = require('mongoose');
 const Attendee = require('../models/Attendee.model');
 const Event = require('../models/Event.model');
 const { generateQRToken } = require('../services/qrEngine.service');
+const { ensureEventAccess } = require('../middlewares/auth.middleware');
 
 /**
  * GET /api/attendees/:id/qr?format=png|svg|dataurl
@@ -34,6 +35,15 @@ async function getAttendeeQr(req, res) {
     const attendee = await Attendee.findById(id).select('+qrSecret');
     if (!attendee) {
       return res.status(404).json({ success: false, message: 'Không tìm thấy attendee' });
+    }
+
+    // ĐÃ VÁ: route này trước đây chỉ check role (authorize), không check
+    // attendee có thuộc event/tổ chức mà req.user được phép động tới hay
+    // không — nghĩa là 1 scanner_staff/organizer có thể xem QR của BẤT KỲ
+    // attendee nào trong hệ thống chỉ cần biết id. Áp cùng rule
+    // ensureEventAccess() đã dùng cho /api/checkin/scan, /manual, /sync.
+    if (!(await ensureEventAccess(req.user, attendee.eventId))) {
+      return res.status(403).json({ success: false, message: 'Bạn không có quyền xem QR của attendee này' });
     }
 
     const event = await Event.findById(attendee.eventId).select('settings');
@@ -123,6 +133,20 @@ async function revokeAttendeeQr(req, res) {
 
     if (!mongoose.Types.ObjectId.isValid(id)) {
       return res.status(400).json({ success: false, message: 'attendeeId không hợp lệ' });
+    }
+
+    // ĐÃ VÁ: check quyền TRƯỚC khi $inc qrVersion — trước đây route này
+    // chỉ check role (organizer/super_admin), không check attendee có
+    // thuộc event/tổ chức của req.user hay không, nên 1 Organizer có thể
+    // revoke QR (vô hiệu vé) của attendee thuộc tổ chức KHÁC. Đọc trước
+    // eventId (không select qrSecret ở bước đọc này) rồi mới thực hiện
+    // $inc atomic như cũ.
+    const existing = await Attendee.findById(id).select('eventId');
+    if (!existing) {
+      return res.status(404).json({ success: false, message: 'Không tìm thấy attendee' });
+    }
+    if (!(await ensureEventAccess(req.user, existing.eventId))) {
+      return res.status(403).json({ success: false, message: 'Bạn không có quyền thu hồi QR của attendee này' });
     }
 
     // Atomic increment — không đọc rồi ghi lại (tránh mất update khi có
