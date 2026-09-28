@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 600" width="1200" height="600">
+  <defs>
+    <linearGradient id="techBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#14211D" />
+      <stop offset="50%" stop-color="#192C25" />
+      <stop offset="100%" stop-color="#0F1815" />
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="600" fill="url(#techBg)" />
+  <circle cx="1000" cy="200" r="300" fill="#FF5A36" fill-opacity="0.08" />
+  <circle cx="800" cy="450" r="200" fill="#C7F36B" fill-opacity="0.06" />
+
+  <!-- Grid lines -->
+  <line x1="80" y1="180" x2="1120" y2="180" stroke="#253D33" stroke-width="1" stroke-dasharray="4 4" />
+  <line x1="80" y1="460" x2="1120" y2="460" stroke="#253D33" stroke-width="1" stroke-dasharray="4 4" />
+
+  <rect x="80" y="70" width="160" height="32" rx="4" fill="#FF5A36" />
+  <text x="160" y="91" fill="#FFFDF7" font-family="Space Mono, monospace" font-size="12" font-weight="700" text-anchor="middle" letter-spacing="2">ANNUAL SUMMIT</text>
+
+  <text x="80" y="270" fill="#FFFDF7" font-family="Plus Jakarta Sans, sans-serif" font-size="64" font-weight="800" letter-spacing="-2">Tech Summit 2026</text>
+  <text x="80" y="330" fill="#C7F36B" font-family="Space Mono, monospace" font-size="20" font-weight="700" letter-spacing="1">ĐỈNH CAO CÔNG NGHỆ // AI • CLOUD • WEBSOCKET</text>
+
+  <text x="80" y="400" fill="#E2DDD0" font-family="Plus Jakarta Sans, sans-serif" font-size="18" fill-opacity="0.8">Hội tụ 500+ kỹ sư, 20 diễn giả công nghệ hàng đầu và ngày hội kết nối nghề nghiệp</text>
+
+  <g transform="translate(80, 500)">
+    <text x="0" y="0" fill="#FF5A36" font-family="Space Mono, monospace" font-size="14" font-weight="700">ĐỊA ĐIỂM:</text>
+    <text x="75" y="0" fill="#FFFDF7" font-family="Plus Jakarta Sans, sans-serif" font-size="14">123 Nguyễn Huệ, Quận 1, TP.HCM</text>
+    <text x="400" y="0" fill="#C7F36B" font-family="Space Mono, monospace" font-size="14" font-weight="700">BAN TỔ CHỨC:</text>
+    <text x="515" y="0" fill="#FFFDF7" font-family="Plus Jakarta Sans, sans-serif" font-size="14">CLB Công nghệ ABC</text>
+  </g>
+</svg>
