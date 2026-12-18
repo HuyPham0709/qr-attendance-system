@@ -18,8 +18,11 @@ const cookie = require('cookie');
 const { verifyAccessToken } = require('../utils/token.util');
 const { ACCESS_COOKIE } = require('../utils/cookie.util');
 const { ensureEventAccess } = require('../middlewares/auth.middleware');
+const User = require('../models/User.model');
+const mongoose = require('mongoose');
+const { organizationAllowsUser } = require('../services/organizationAccess.service');
 
-function authenticateSocket(socket) {
+async function authenticateSocket(socket) {
   const rawCookie = socket.handshake.headers.cookie;
   if (!rawCookie) return null;
 
@@ -29,10 +32,15 @@ function authenticateSocket(socket) {
 
   try {
     const payload = verifyAccessToken(token);
+    if (payload.purpose || !payload.sub) return null;
+    const dbUser = await User.findById(payload.sub).select('role organizationId isActive').lean();
+    if (!dbUser || dbUser.isActive === false) return null;
+    if (!(await organizationAllowsUser(dbUser))) return null;
     return {
-      id: payload.sub,
-      role: payload.role,
-      organizationId: payload.organizationId || null
+      id: String(dbUser._id),
+      role: dbUser.role,
+      expiresAt: payload.exp * 1000,
+      organizationId: dbUser.organizationId || null
     };
   } catch {
     return null;
@@ -43,22 +51,37 @@ function authenticateSocket(socket) {
  * @param {import('socket.io').Server} io
  */
 function registerSocketHandlers(io) {
+  io.use(async (socket, next) => {
+    try {
+      const user = await authenticateSocket(socket);
+      if (!user) return next(new Error('UNAUTHENTICATED'));
+      socket.data.user = user;
+      return next();
+    } catch (error) { return next(error); }
+  });
+
   io.on('connection', (socket) => {
-    const user = authenticateSocket(socket);
-
-    if (!user) {
-      socket.disconnect(true);
-      return;
-    }
-
-    socket.data.user = user;
+    const user = socket.data.user;
 
     // Client (dashboard Organizer/Super Admin, hoặc chính Scanner PWA
     // muốn nghe đồng bộ đa cổng trong mục 2.2.B "Multi-gate ... đồng bộ
     // trạng thái chung") gửi eventId muốn theo dõi sau khi connect.
     socket.on('event:join', async (eventId, callback) => {
       try {
-        const allowed = await ensureEventAccess(user, eventId);
+        if (typeof eventId !== 'string' || !mongoose.Types.ObjectId.isValid(eventId)) {
+          if (typeof callback === 'function') callback({ ok: false, error: 'INVALID_EVENT_ID' });
+          return;
+        }
+        const current = await User.findById(user.id).select('role organizationId isActive').lean();
+        const currentUser = current && await organizationAllowsUser(current)
+          ? { id: String(current._id), role: current.role, organizationId: current.organizationId }
+          : null;
+        if (Date.now() >= user.expiresAt) {
+          if (typeof callback === 'function') callback({ ok: false, error: 'UNAUTHENTICATED' });
+          socket.disconnect(true);
+          return;
+        }
+        const allowed = await ensureEventAccess(currentUser, eventId);
         if (!allowed) {
           if (typeof callback === 'function') {
             callback({ ok: false, error: 'FORBIDDEN' });

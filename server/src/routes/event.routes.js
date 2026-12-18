@@ -5,16 +5,19 @@
 const express = require('express');
 const { authenticate, optionalAuthenticate, authorize } = require('../middlewares/auth.middleware');
 const { validate } = require('../middlewares/validate.middleware');
-const { createEventSchema, updateEventSchema } = require('../validators/event.validator');
+const { checkInWindowSchema, createEventSchema, updateEventSchema, reviewEventSchema, eventVersionSchema } = require('../validators/event.validator');
 const {
   createEvent,
   listEvents,
   getEventById,
-  updateEventById,
-  deleteEventById
+  updateEventById, updateCheckInWindow,
+  deleteEventById, submitEvent, withdrawEvent, reviewEvent
 } = require('../controllers/event.controller');
 
 const router = express.Router();
+router.post('/:id/submit', authenticate, authorize('organizer'), validate(eventVersionSchema), submitEvent);
+router.post('/:id/withdraw', authenticate, authorize('organizer'), validate(eventVersionSchema), withdrawEvent);
+router.post('/:id/review', authenticate, authorize('super_admin'), validate(reviewEventSchema), reviewEvent);
 
 // GET /api/events - public, nhưng gắn optionalAuthenticate() để nếu người
 // gọi có cookie hợp lệ (Organizer/Super Admin trên admin panel) thì
@@ -26,7 +29,10 @@ router.get('/', optionalAuthenticate, listEvents);
 // event không phải của mình phải bị 403 trong getEventById()).
 router.get('/:id', optionalAuthenticate, getEventById);
 
-// POST /api/events - chỉ organizer/super_admin
+// Chỉnh giờ mở/đóng cổng check-in: thao tác vận hành, được phép cả khi đã duyệt / đã phát vé.
+router.patch('/:id/checkin-window', authenticate, authorize('organizer', 'super_admin'), validate(checkInWindowSchema), updateCheckInWindow);
+
+// Content creation/editing belongs to the organizer; Admin reviews separately.
 router.post(
   '/',
   authenticate,
@@ -44,11 +50,11 @@ router.patch(
   updateEventById
 );
 
-// DELETE /api/events/:id - chỉ organizer/super_admin
+// Admin can also cancel an unsafe event; cancellation preserves tickets and logs.
 router.delete(
   '/:id',
   authenticate,
-  authorize('organizer'),
+  authorize('organizer', 'super_admin'),
   deleteEventById
 );
 

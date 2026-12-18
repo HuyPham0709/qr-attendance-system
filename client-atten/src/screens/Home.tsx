@@ -22,7 +22,11 @@ interface Props {
   onGoToLookup: () => void;
 }
 
-function statusBadge(status: ApiEvent["status"]) {
+function statusBadge(event: ApiEvent) {
+  if (new Date(event.endAt).getTime() <= Date.now()) {
+    return { label: "ĐÃ KẾT THÚC", cls: "bg-[#48534E] text-[#FFFDF7] border-transparent" };
+  }
+  const status = event.status;
   if (status === "ongoing") {
     return {
       label: "ĐANG DIỄN RA",
@@ -36,7 +40,8 @@ function statusBadge(status: ApiEvent["status"]) {
 }
 
 function EventCard({ event, onClick }: { event: ApiEvent; onClick: () => void }) {
-  const badge = statusBadge(event.status);
+  const badge = statusBadge(event);
+  const ended = new Date(event.endAt).getTime() <= Date.now();
 
   return (
     <div
@@ -114,9 +119,9 @@ function EventCard({ event, onClick }: { event: ApiEvent; onClick: () => void })
         {/* Action Button */}
         <div className="mt-auto pt-3 flex items-center justify-between text-xs font-bold text-[#14211D] border-t border-[#E2DDD0]">
           <span className="text-[#FF5A36] group-hover:translate-x-1 transition-transform flex items-center gap-1">
-            Chọn vé &amp; Đăng ký <ArrowRight size={14} weight="bold" />
+            {ended ? 'Xem sự kiện' : 'Chọn vé & Đăng ký'} <ArrowRight size={14} weight="bold" />
           </span>
-          <span className="text-[11px] font-mono text-[#8E9893]">Mã QR Động</span>
+          <span className="text-[11px] font-mono text-[#8E9893]">QR ký số</span>
         </div>
       </div>
     </div>
@@ -238,7 +243,7 @@ export default function Home({ onSelectEvent, onGoToLookup }: Props) {
                   </div>
                 </div>
                 <div className="text-[10px] font-mono text-[#8E9893] mt-2">
-                  Chống chụp màn hình gian lận
+                  Mã vé có chữ ký xác thực
                 </div>
               </div>
             </div>
@@ -252,10 +257,10 @@ export default function Home({ onSelectEvent, onGoToLookup }: Props) {
           <div>
             <h2 className="text-xl font-black text-[#14211D] tracking-tight flex items-center gap-2">
               <Tag size={20} className="text-[#FF5A36]" />
-              Danh Sách Sự Kiện Đang Mở
+              Danh Sách Sự Kiện
             </h2>
             <p className="text-xs text-[#8E9893] font-mono mt-0.5">
-              Chọn sự kiện để xem lịch trình và đăng ký nhận thẻ vé điện tử
+              Xem lịch trình và chọn vé khi sự kiện còn mở đăng ký
             </p>
           </div>
           <span className="text-xs font-mono font-bold text-[#14211D] px-2.5 py-1 bg-[#FFFDF7] border border-[#E2DDD0] rounded-md">

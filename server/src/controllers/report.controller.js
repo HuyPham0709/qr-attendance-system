@@ -9,7 +9,7 @@ const { ok, fail } = require('../utils/apiResponse');
 const { auditReportSchema } = require('../validators/report.validator');
 
 async function resolveEventScope(req, eventId) {
-  if (req.user.role !== 'organizer') return eventId ? { _id: eventId } : null;
+  if (req.user.role !== 'organizer') return eventId || null;
 
   const eventFilter = { organizationId: req.user.organizationId };
   if (eventId) eventFilter._id = eventId;
@@ -32,7 +32,7 @@ async function findAuditRows(req, query) {
   }
 
   if (query.search) {
-    const expression = { $regex: query.search, $options: 'i' };
+    const expression = { $regex: query.search.slice(0, 200).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
     const [events, attendees, users] = await Promise.all([
       Event.find({ name: expression }).select('_id').lean(),
       Attendee.find({ $or: [{ fullName: expression }, { email: expression }] }).select('_id').lean(),
@@ -55,8 +55,8 @@ async function findAuditRows(req, query) {
 
 function normalizeRows(rows) {
   return rows.map(row => ({
-    eventId: row.eventId?._id || row.eventId,
-    attendeeId: row.attendeeId?._id || row.attendeeId,
+    eventId: row.eventId ? String(row.eventId._id || row.eventId) : '',
+    attendeeId: row.attendeeId ? String(row.attendeeId._id || row.attendeeId) : '',
     timestamp: row.createdAt,
     event: row.eventId?.name || 'Unknown Event',
     attendee: row.attendeeId?.fullName || 'Unknown',
@@ -64,7 +64,8 @@ function normalizeRows(rows) {
     scannedBy: row.scannedBy?.name || 'Unknown',
     deviceId: row.deviceId || '',
     gate: row.gate || '',
-    result: row.result
+    result: row.result,
+    source: row.source || 'live', method: row.method, importedBy: row.importedBy ? String(row.importedBy) : ''
   }));
 }
 
@@ -79,7 +80,10 @@ function sendXlsx(res, rows) {
     'Scanned By': row.scannedBy,
     'Device ID': row.deviceId,
     Gate: row.gate,
-    Result: row.result
+    Result: row.result,
+    Source: row.source,
+    Method: row.method,
+    'Imported By': row.importedBy
   })));
   worksheet['!cols'] = [{ wch: 24 }, { wch: 28 }, { wch: 24 }, { wch: 32 }, { wch: 24 }, { wch: 18 }, { wch: 16 }, { wch: 16 }];
   const workbook = XLSX.utils.book_new();

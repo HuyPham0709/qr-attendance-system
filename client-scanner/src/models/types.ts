@@ -37,7 +37,7 @@ export interface Attendee {
   checkInAt: string | null;
 }
 
-export type ScanResult = "success" | "offline_pending" | "duplicate" | "invalid" | "expired" | "wrong_geo" | "revoked" | "system_error";
+export type ScanResult = "success" | "offline_pending" | "duplicate" | "invalid" | "expired" | "wrong_geo" | "wrong_event" | "not_assigned" | "revoked" | "event_not_open" | "system_error";
 
 export interface ScanHistoryEntry {
   id: string;

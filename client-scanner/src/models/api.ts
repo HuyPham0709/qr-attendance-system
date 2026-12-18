@@ -86,6 +86,7 @@ interface SessionUser extends StaffUser {
 
 let currentUser: SessionUser | null = null;
 let activeEventId: string | null = null;
+const geoRequiredByEvent = new Map<string, boolean>();
 
 function restoreSession() {
   try {
@@ -124,6 +125,7 @@ export function setActiveEventContext(eventId: string | null, _gateCode: string 
 // ---------------------------------------------------------------------------
 
 function mapEvent(raw: any): Event {
+  geoRequiredByEvent.set(String(raw._id ?? raw.id), Boolean(raw.settings?.requireGeoFence));
   return {
     id: raw._id,
     name: raw.name,
@@ -167,7 +169,10 @@ function mapErrorCodeToScanResult(code: string): ScanResult {
   if (c.includes("DUPLICATE")) return "duplicate";
   if (c === "EXPIRED_QR") return "expired";
   if (c === "WRONG_GEO") return "wrong_geo";
+  if (c === "WRONG_EVENT") return "wrong_event";
+  if (c === "EVENT_NOT_ASSIGNED") return "not_assigned";
   if (c === "REVOKED") return "revoked";
+  if (c === "EVENT_NOT_OPEN" || c === "EVENT_CANCELLED" || c === "ORGANIZATION_LOCKED") return "event_not_open";
   return "invalid";
 }
 
@@ -241,13 +246,13 @@ export function getCurrentUser(): StaffUser | null {
 }
 
 export async function fetchAssignedEvents(): Promise<Event[]> {
-  if (!currentUser?.assignedEvents?.length) return [];
-  const settled = await Promise.allSettled(
-    currentUser.assignedEvents.map((id) => request<any>(`/api/events/${id}`))
+  // assignedEvents trong sessionStorage chỉ là cache lúc đăng nhập. Khi
+  // Organizer đổi ca trực, lấy danh sách mới đã lọc quyền từ backend để
+  // không giữ sự kiện đã hủy hoặc bỏ sót sự kiện vừa được phân công.
+  const response = await request<{ data: any[] }>(
+    "/api/events?status=published,ongoing&limit=100"
   );
-  return settled
-    .filter((r): r is PromiseFulfilledResult<any> => r.status === "fulfilled")
-    .map((r) => mapEvent(r.value));
+  return response.data.map(mapEvent);
 }
 
 export async function getAttendeesForEvent(eventId: string): Promise<Attendee[]> {
@@ -271,12 +276,28 @@ export async function searchAttendees(query: string): Promise<Attendee[]> {
 export async function recordScan(token: string, gate: string, eventId: string): Promise<ScanResponse> {
   const scanId = `scan_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const deviceId = getStableDeviceId();
+  let geo: { lat: number; lng: number } | undefined;
+  if (geoRequiredByEvent.get(eventId)) {
+    try {
+      geo = await new Promise((resolve, reject) => {
+        if (!navigator.geolocation) return reject(new Error('Thiết bị không hỗ trợ định vị.'));
+        navigator.geolocation.getCurrentPosition(
+          position => resolve({ lat: position.coords.latitude, lng: position.coords.longitude }),
+          () => reject(new Error('Cần cho phép vị trí để soát vé tại sự kiện này.')),
+          { enableHighAccuracy: true, maximumAge: 30000, timeout: 10000 }
+        );
+      });
+    } catch (error) {
+      return { result: 'wrong_geo', message: error instanceof Error ? error.message : 'Không xác định được vị trí.' };
+    }
+  }
 
   const queueForLater = async (): Promise<ScanResponse> => {
     try {
       await enqueueOfflineScan({
         id: scanId,
         token,
+        geo,
         gate,
         eventId,
         ownerUserId: currentUser?.id || "anonymous_staff",
@@ -304,6 +325,8 @@ export async function recordScan(token: string, gate: string, eventId: string): 
       body: {
         clientScanId: scanId,
         token,
+        geo,
+        eventId,
         gate,
         deviceId,
         clientTimestamp: new Date().toISOString(),
@@ -500,6 +523,7 @@ export function syncPendingScans(): Promise<SyncRunSummary | null> {
             records: batch.map((scan) => ({
               clientScanId: scan.id,
               token: scan.token,
+              geo: scan.geo,
               clientTimestamp: scan.clientTimestamp,
             })),
           },

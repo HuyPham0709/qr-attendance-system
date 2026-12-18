@@ -17,7 +17,7 @@ const checkInLogSchema = new mongoose.Schema({
   clientScanId: { type: String, trim: true },
   result: {
     type: String,
-    enum: ['success', 'duplicate', 'invalid_qr', 'expired_qr', 'wrong_geo', 'revoked', 'failed'],
+    enum: ['success', 'duplicate', 'invalid_qr', 'expired_qr', 'wrong_geo', 'revoked', 'event_not_open', 'failed'],
     required: true
   },
   method: {
@@ -26,6 +26,10 @@ const checkInLogSchema = new mongoose.Schema({
     default: 'qr_scan'
   },
   scannedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  source: { type: String, enum: ['live', 'attendee_import', 'audit_import'], default: 'live' },
+  importedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  importKey: String,
+  manualReason: String,
   gate: String,
   deviceId: String,
   clientTimestamp: Date,
@@ -39,5 +43,6 @@ const checkInLogSchema = new mongoose.Schema({
 checkInLogSchema.index({ eventId: 1, createdAt: -1 });
 checkInLogSchema.index({ attendeeId: 1, createdAt: -1 });
 checkInLogSchema.index({ clientScanId: 1 }, { unique: true, sparse: true });
+checkInLogSchema.index({ importKey: 1 }, { unique: true, sparse: true });
 
 module.exports = mongoose.model('CheckInLog', checkInLogSchema);

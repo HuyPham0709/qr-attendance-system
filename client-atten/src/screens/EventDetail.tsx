@@ -56,6 +56,7 @@ export default function EventDetail({
   const totalPrice = ticketTypes.reduce((s, t) => s + t.price * (tickets[t._id] || 0), 0);
   const prices = ticketTypes.map((t) => t.price);
   const priceDisplay = formatNaturalPrice(prices);
+  const salesClosed = new Date(event.endAt).getTime() <= Date.now();
 
   const handleQtyChange = (ticketId: string, delta: number, maxQty: number) => {
     const current = tickets[ticketId] || 0;
@@ -206,7 +207,9 @@ export default function EventDetail({
                 </div>
               </div>
 
-              {ticketTypes.length === 0 ? (
+              {salesClosed ? (
+                <div className="p-6 text-center text-sm text-[#6B8A7D] bg-[#F4F1E8] rounded-lg">Sự kiện đã kết thúc. Không thể đăng ký thêm vé.</div>
+              ) : ticketTypes.length === 0 ? (
                 <div className="p-6 text-center text-sm text-[#6B8A7D] bg-[#F4F1E8] rounded-lg">
                   Sự kiện hiện chưa mở bán hạng vé nào. Vui lòng quay lại sau.
                 </div>
@@ -489,10 +492,10 @@ export default function EventDetail({
               <button
                 type="button"
                 onClick={onBuyTickets}
-                disabled={totalTickets === 0}
+                disabled={totalTickets === 0 || salesClosed}
                 className="w-full min-h-[48px] py-3.5 px-6 rounded-lg bg-[#FF5A36] hover:bg-[#e04a28] disabled:bg-[#E2DDD0] disabled:text-[#6B8A7D] disabled:cursor-not-allowed text-[#FFFDF7] font-bold text-sm tracking-wider uppercase transition-all shadow-sm flex items-center justify-center gap-2 active:scale-95"
               >
-                {totalTickets === 0 ? 'CHƯA CHỌN VÉ' : 'ĐĂNG KÝ VÉ NGAY'}
+                {salesClosed ? 'ĐÃ KẾT THÚC' : totalTickets === 0 ? 'CHƯA CHỌN VÉ' : 'ĐĂNG KÝ VÉ NGAY'}
                 <ArrowRight size={18} weight="bold" />
               </button>
 
@@ -520,10 +523,10 @@ export default function EventDetail({
           <button
             type="button"
             onClick={onBuyTickets}
-            disabled={totalTickets === 0}
+            disabled={totalTickets === 0 || salesClosed}
             className="min-h-[48px] px-6 py-2.5 rounded-lg bg-[#FF5A36] hover:bg-[#e04a28] disabled:bg-[#2D4D41] disabled:text-[#6B8A7D] text-[#FFFDF7] font-bold text-xs uppercase tracking-wider transition-all flex items-center gap-1.5 active:scale-95"
           >
-            {totalTickets === 0 ? 'CHỌN VÉ' : 'ĐĂNG KÝ'}
+            {salesClosed ? 'ĐÃ KẾT THÚC' : totalTickets === 0 ? 'CHỌN VÉ' : 'ĐĂNG KÝ'}
             <ArrowRight size={16} weight="bold" />
           </button>
         </div>

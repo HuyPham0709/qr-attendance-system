@@ -39,13 +39,28 @@ const eventSchema = new mongoose.Schema({
   startAt: { type: Date, required: true },
   endAt: { type: Date, required: true },
   status: { type: String, enum: ['draft', 'published', 'ongoing', 'completed', 'cancelled'], default: 'draft' },
+  reviewStatus: { type: String, enum: ['draft', 'pending', 'approved', 'rejected'], default: 'draft', index: true },
+  submittedAt: Date,
+  submittedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  reviewedAt: Date,
+  reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  reviewReason: String,
+  reviewHistory: [{
+    action: { type: String, enum: ['submitted', 'approved', 'rejected', 'withdrawn'], required: true },
+    actorId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    at: { type: Date, required: true },
+    reason: String
+  }],
   cancelledAt: Date,
   cancelledBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   settings: {
     allowMultipleCheckIn: { type: Boolean, default: false },
     requireGeoFence: { type: Boolean, default: false },
     qrTokenTTLMinutes: { type: Number, default: 0 },
-    checkInWindowMinutes: { type: Number, default: 60 }
+    checkInWindowMinutes: { type: Number, default: 60 },
+    // Ghi đè giờ mở/đóng cổng check-in (tùy chọn). null = dùng startAt - window / endAt.
+    checkInOpensAt: { type: Date, default: null },
+    checkInClosesAt: { type: Date, default: null }
   },
   gates: [{
     name: String,
@@ -68,5 +83,6 @@ eventSchema.pre('validate', function () {
 });
 
 eventSchema.index({ organizationId: 1, startAt: -1 });
+eventSchema.index({ reviewStatus: 1, status: 1, endAt: 1 });
 
 module.exports = mongoose.model('Event', eventSchema);

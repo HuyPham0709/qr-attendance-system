@@ -5,6 +5,7 @@ export interface OrganizationItem {
   name: string;
   slug: string;
   ownerId?: string;
+  ownerEmail?: string;
   isActive?: boolean;
   status?: 'active' | 'pending' | 'locked';
   eventsCount: number;

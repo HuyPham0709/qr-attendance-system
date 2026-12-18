@@ -57,10 +57,13 @@ const eventBaseSchema = z.object({
   tags: z.array(z.string().trim()).optional(),
   location: locationSchema,
   startAt: z.coerce.date().refine((d) => d > new Date(), 'Thời gian bắt đầu phải là tương lai'),
-  endAt: z.coerce.date().optional(),
+  endAt: z.coerce.date(),
   status: z.enum(['draft', 'published', 'ongoing', 'completed', 'cancelled']).optional(),
   settings: settingsSchema,
-  gates: z.array(gateSchema).optional()
+  gates: z.array(gateSchema).max(100).refine(gates => {
+    const codes = gates.map(gate => gate.code).filter(Boolean);
+    return new Set(codes).size === codes.length;
+  }, 'Mã cổng không được trùng trong cùng sự kiện').optional()
 });
 
 const createEventSchema = eventBaseSchema.refine(
@@ -74,4 +77,22 @@ const updateEventSchema = eventBaseSchema.partial().omit({ startAt: true }).exte
   startAt: z.coerce.date().optional()
 });
 
-module.exports = { createEventSchema, updateEventSchema };
+// Chỉnh giờ vận hành check-in (không đổi nội dung đã công bố với khách).
+// null = xóa ghi đè, quay về mặc định (startAt - checkInWindowMinutes → endAt).
+const checkInWindowSchema = z.object({
+  checkInWindowMinutes: z.number().positive().max(60 * 24 * 365).optional(),
+  checkInOpensAt: z.coerce.date().nullable().optional(),
+  checkInClosesAt: z.coerce.date().nullable().optional()
+}).refine(d => d.checkInWindowMinutes !== undefined || d.checkInOpensAt !== undefined || d.checkInClosesAt !== undefined, 'Không có thay đổi nào để lưu')
+  .refine(d => !d.checkInOpensAt || !d.checkInClosesAt || d.checkInClosesAt > d.checkInOpensAt, 'Giờ đóng cổng phải sau giờ mở cổng');
+
+const reviewEventSchema = z.object({
+  decision: z.enum(['approved', 'rejected']),
+  reason: z.string().trim().max(2000).optional(),
+  expectedUpdatedAt: z.coerce.date(),
+  expectedVersion: z.number().int().min(0)
+}).refine(data => data.decision !== 'rejected' || Boolean(data.reason), 'Từ chối cần ghi lý do');
+
+const eventVersionSchema = z.object({ expectedUpdatedAt: z.coerce.date(), expectedVersion: z.number().int().min(0) });
+
+module.exports = { checkInWindowSchema, createEventSchema, updateEventSchema, reviewEventSchema, eventVersionSchema };

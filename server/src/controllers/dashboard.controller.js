@@ -36,8 +36,8 @@ async function getOrganizerStats(req, res, next) {
       totalRevoked,
       recentLogs
     ] = await Promise.all([
-      Attendee.countDocuments({ eventId: { $in: orgEvents }, status: 'registered' }),
-      Attendee.countDocuments({ eventId: { $in: orgEvents }, status: 'checked_in' }),
+      Attendee.countDocuments({ eventId: { $in: orgEvents } }),
+      Attendee.countDocuments({ eventId: { $in: orgEvents }, 'checkIn.isCheckedIn': true }),
       Attendee.countDocuments({ eventId: { $in: orgEvents }, status: 'cancelled' }),
       CheckInLog.find({ eventId: { $in: orgEvents } })
         .populate('eventId', 'name')
@@ -47,7 +47,7 @@ async function getOrganizerStats(req, res, next) {
         .lean()
     ]);
 
-    const totalAttendees = totalRegistered + totalCheckedIn;
+    const totalAttendees = totalRegistered;
     const attendanceRate = totalAttendees > 0 ? ((totalCheckedIn / totalAttendees) * 100).toFixed(1) : '0.0';
 
     return ok(res, {
@@ -57,6 +57,11 @@ async function getOrganizerStats(req, res, next) {
       attendanceRate: `${attendanceRate}%`,
       revokedCount: totalRevoked,
       recentActivity: recentLogs.map(log => ({
+        logId: String(log._id),
+        eventId: String(log.eventId?._id || log.eventId),
+        result: log.result,
+        errorMessage: log.errorMessage || '',
+        createdAt: log.createdAt,
         name: log.attendeeId?.fullName || 'Unknown',
         time: log.createdAt ? new Date(log.createdAt).toLocaleTimeString('vi-VN') : '--',
         gate: log.gate || '--',
@@ -73,12 +78,14 @@ async function getSystemStats(req, res, next) {
     const [
       totalOrgs,
       totalEvents,
+      pendingEvents,
       pendingOrgs,
       lockedOrgs,
       activeOrgs
     ] = await Promise.all([
       Organization.countDocuments({ isActive: { $ne: false } }),
       Event.countDocuments({ status: { $ne: 'cancelled' } }),
+      Event.countDocuments({ reviewStatus: 'pending', status: 'draft', endAt: { $gt: new Date() } }),
       Organization.countDocuments({ status: 'pending' }),
       Organization.countDocuments({ status: 'locked' }),
       Organization.countDocuments({ status: 'active' })
@@ -87,6 +94,7 @@ async function getSystemStats(req, res, next) {
     return ok(res, {
       totalOrgs,
       totalEvents,
+      pendingEvents,
       pendingOrgs,
       lockedOrgs,
       activeOrgs

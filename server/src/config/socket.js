@@ -12,6 +12,9 @@
 
 const { Server } = require('socket.io');
 const { registerSocketHandlers } = require('../sockets');
+const User = require('../models/User.model');
+const { ensureEventAccess } = require('../middlewares/auth.middleware');
+const { organizationAllowsUser } = require('../services/organizationAccess.service');
 
 let io = null;
 
@@ -78,4 +81,31 @@ function getIO() {
   return io;
 }
 
-module.exports = { initSocket, getIO };
+// Recheck authorization at delivery time. A staff assignment, role, or
+// account can change after the socket joined a room; stale room membership
+// must never continue receiving attendee names and check-in details.
+async function emitAuthorizedCheckInUpdate(eventId, payload) {
+  if (!io) return;
+  const room = `event:${eventId}`;
+  const sockets = await io.in(room).fetchSockets();
+  await Promise.all(sockets.map(async socket => {
+    if (Date.now() >= socket.data.user?.expiresAt) {
+      socket.disconnect(true);
+      return;
+    }
+    const dbUser = socket.data.user?.id
+      ? await User.findById(socket.data.user.id).select('role organizationId isActive').lean()
+      : null;
+    const current = dbUser && await organizationAllowsUser(dbUser)
+      ? { id: String(dbUser._id), role: dbUser.role, organizationId: dbUser.organizationId }
+      : null;
+    if (!current || !(await ensureEventAccess(current, eventId))) {
+      await socket.leave(room);
+      if (!current) socket.disconnect(true);
+      return;
+    }
+    socket.emit('checkin:new', payload);
+  }));
+}
+
+module.exports = { initSocket, getIO, emitAuthorizedCheckInUpdate };

@@ -1,8 +1,9 @@
-import React, { useState, useEffect } from 'react'
-import { StatusBadge, EventStatusBadge } from '../components/ui/Badges'
+import React, { useState, useEffect, useRef } from 'react'
+import { ScanOutcomeBadge, EventStatusBadge } from '../components/ui/Badges'
 import { AuthUser } from '../services/authService'
 import { isSuperAdmin } from '../utils/rbac'
-import { getOrganizerStats, getSystemStats } from '../services/dashboardService'
+import { DashboardActivity, DashboardStats, getOrganizerStats, getSystemStats } from '../services/dashboardService'
+import { scanResultTone } from '../utils/scanResults'
 import { listEvents } from '../services/eventService'
 import { CheckinUpdate, joinEvent } from '../services/socketService'
 import {
@@ -39,7 +40,7 @@ export function DashboardScreen({ user }: DashboardScreenProps) {
       try {
         const eventsRes = await listEvents({ limit: 100 })
         const availableEvents = (eventsRes.data || []).filter(event => event.status !== 'cancelled')
-        const firstEventId = availableEvents[0]?._id || ''
+        const firstEventId = (availableEvents.find(event => +new Date(event.endAt) > Date.now()) || availableEvents[0])?._id || ''
         const data = isSuperAdmin(user) ? await getSystemStats() : firstEventId ? await getOrganizerStats(firstEventId) : null
         if (!cancelled) {
           setStats(data)
@@ -144,11 +145,11 @@ function SystemOverviewDashboard({ stats, events }: { stats: any; events: any[] 
 
           <div className="p-5">
             <div className="flex items-center justify-between text-[#8E9893] mb-2">
-              <span className="text-xs font-mono uppercase">Chờ phê duyệt</span>
+              <span className="text-xs font-mono uppercase">Sự kiện chờ duyệt</span>
               <Clock size={18} className="text-[#C97812]" />
             </div>
-            <div className="text-3xl font-black text-[#C97812] font-mono">{pendingOrgs}</div>
-            <div className="text-xs text-[#48534E] mt-1">Hồ sơ tổ chức cần duyệt</div>
+            <div className="text-3xl font-black text-[#C97812] font-mono">{stats.pendingEvents || 0}</div>
+            <div className="text-xs text-[#48534E] mt-1">{pendingOrgs} tổ chức chờ duyệt</div>
           </div>
 
           <div className="p-5">
@@ -166,7 +167,7 @@ function SystemOverviewDashboard({ stats, events }: { stats: any; events: any[] 
       <div className="bg-[#FFFDF7] rounded-xl border border-[#E2DDD0] shadow-xs overflow-hidden">
         <div className="px-5 py-4 border-b border-[#E2DDD0] bg-[#F4F1E8] flex items-center justify-between">
           <h3 className="text-sm font-bold text-[#14211D] uppercase font-mono tracking-wide">
-            Sự Kiện Toàn Nền Tảng ({events.length})
+            Danh Sách Sự Kiện ({events.length})
           </h3>
         </div>
 
@@ -191,7 +192,8 @@ function SystemOverviewDashboard({ stats, events }: { stats: any; events: any[] 
                     <tr key={e._id} className="hover:bg-[#F4F1E8]/50 transition-colors">
                       <td className="px-4 py-3.5 font-bold text-[#14211D]">{e.name}</td>
                       <td className="px-4 py-3.5">
-                        <EventStatusBadge status={e.status} />
+                        <EventStatusBadge status={(['published', 'ongoing'].includes(e.status) && +new Date(e.endAt) <= Date.now() ? 'completed' : e.status === 'published' && +new Date(e.startAt) <= Date.now() ? 'ongoing' : e.status) as any} />
+                        <div className="mt-1 text-[#48534E]">{e.reviewStatus === 'pending' ? 'Chờ Admin duyệt' : e.reviewStatus === 'approved' ? 'Đã duyệt' : e.reviewStatus === 'rejected' ? 'Cần sửa hồ sơ' : 'Chưa gửi duyệt'}</div>
                       </td>
                       <td className="px-4 py-3.5 font-mono text-xs text-[#48534E]">
                         <div>{start}</div>
@@ -212,29 +214,38 @@ function SystemOverviewDashboard({ stats, events }: { stats: any; events: any[] 
   )
 }
 
-function OrganizerDashboard({ user, stats, events, selectedEventId, onSelectEvent }: { user: AuthUser; stats: any; events: any[]; selectedEventId: string; onSelectEvent: (id: string) => void }) {
+function OrganizerDashboard({ user, stats, events, selectedEventId, onSelectEvent }: { user: AuthUser; stats: DashboardStats; events: any[]; selectedEventId: string; onSelectEvent: (id: string) => void }) {
   const [realtimeConnected, setRealtimeConnected] = useState(false)
   const [totalCheckedIn, setTotalCheckedIn] = useState(Number(stats.totalCheckedIn || 0))
-  const [liveStream, setLiveStream] = useState<any[]>(stats.recentActivity || [])
+  const [liveStream, setLiveStream] = useState<DashboardActivity[]>(stats.recentActivity || [])
+  const seenLogs = useRef(new Set((stats.recentActivity || []).map(log => log.logId)))
   useEffect(() => {
     setTotalCheckedIn(Number(stats.totalCheckedIn || 0))
     setLiveStream(stats.recentActivity || [])
+    seenLogs.current = new Set((stats.recentActivity || []).map(log => log.logId))
   }, [stats])
 
   useEffect(() => {
     const eventId = selectedEventId
     if (!eventId) return
     const handleCheckin = (update: CheckinUpdate) => {
-      if (update.status === 'checked_in') setTotalCheckedIn(v => v + 1)
+      if (update.eventId !== eventId || seenLogs.current.has(update.logId)) return
+      seenLogs.current.add(update.logId)
+      // The scan outcome and the attendee's current status are separate facts.
+      if (update.result === 'success' && update.checkedInDelta === 1) setTotalCheckedIn(v => v + 1)
       setLiveStream(curr => [
         {
+          logId: update.logId,
+          eventId: update.eventId,
           name: update.fullName,
-          time: new Date().toLocaleTimeString('vi-VN'),
-          gate: update.gate || update.checkIn?.gate || 'Gate 01',
-          status: update.status === 'checked_in' ? 'Checked-in' : update.status,
+          createdAt: update.createdAt,
+          time: new Date(update.createdAt).toLocaleTimeString('vi-VN'),
+          gate: update.gate || '—',
+          result: update.result,
+          errorMessage: update.errorMessage,
         },
         ...curr,
-      ].slice(0, 8))
+      ].sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt)).slice(0, 10))
     }
     setRealtimeConnected(false)
     return joinEvent(eventId, handleCheckin, setRealtimeConnected)
@@ -317,11 +328,11 @@ function OrganizerDashboard({ user, stats, events, selectedEventId, onSelectEven
           {/* Revoked */}
           <div className="p-5">
             <div className="flex items-center justify-between text-[#8E9893] mb-2">
-              <span className="text-xs font-mono uppercase">Vé Thu Hồi / Cảnh Báo</span>
+              <span className="text-xs font-mono uppercase">Vé Đã Thu Hồi</span>
               <WarningCircle size={18} className="text-[#C63D3D]" />
             </div>
             <div className="text-3xl font-black text-[#C63D3D] font-mono">{stats.revokedCount || 0}</div>
-            <div className="text-xs text-[#8E9893] mt-1">Lỗi vé hoặc vi phạm cửa</div>
+            <div className="text-xs text-[#8E9893] mt-1">Số vé đã hủy trong sự kiện</div>
           </div>
         </div>
       </div>
@@ -344,26 +355,27 @@ function OrganizerDashboard({ user, stats, events, selectedEventId, onSelectEven
           </div>
         ) : (
           <div className="divide-y divide-[#E2DDD0]">
-            {liveStream.map((log: any, idx: number) => (
+            {liveStream.map(log => (
               <div
-                key={idx}
-                className="px-5 py-3.5 flex items-center justify-between hover:bg-[#F4F1E8]/40 transition-colors text-xs"
+                key={log.logId}
+                className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-[#F4F1E8]/40 transition-colors text-xs"
               >
                 <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-md bg-[#14211D] text-[#C7F36B] flex items-center justify-center font-mono font-bold text-xs">
-                    ✓
+                  <div aria-hidden="true" className={`w-8 h-8 shrink-0 rounded-md flex items-center justify-center ${scanResultTone(log.result)}`}>
+                    {log.result === 'success' ? <CheckCircle size={18} weight="fill" /> : <WarningCircle size={18} weight="fill" />}
                   </div>
                   <div>
                     <div className="font-bold text-[#14211D]">{log.name}</div>
                     <div className="text-[#8E9893] font-mono text-[11px]">
                       Cổng: <strong className="text-[#14211D]">{log.gate}</strong>
                     </div>
+                    {log.errorMessage && <p className="mt-1 text-xs text-[#48534E] break-words">{log.errorMessage}</p>}
                   </div>
                 </div>
 
                 <div className="flex items-center gap-3">
-                  <StatusBadge status="Checked-in" />
-                  <span className="font-mono text-xs text-[#8E9893]">{log.time}</span>
+                  <ScanOutcomeBadge result={log.result} />
+                  <span className="font-mono text-xs text-[#8E9893] whitespace-nowrap">{log.time}</span>
                 </div>
               </div>
             ))}

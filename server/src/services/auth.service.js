@@ -26,6 +26,7 @@ const {
   hashToken
 } = require('../utils/token.util');
 const twoFactorService = require('./twoFactor.service');
+const { withTransaction, supportsMongoTransactions } = require('../utils/mongoTransaction');
 
 // Mục 1.1 spec: "Rủi ro: tài khoản Super Admin bị chiếm quyền -> toàn hệ
 // thống lộ -> cần bắt buộc 2FA cho vai trò này". Danh sách role BẮT BUỘC
@@ -139,6 +140,8 @@ async function login({ email, password, ip, userAgent }) {
  * setup 2FA lần đầu thành công, khỏi bắt user login lại 1 lần nữa).
  */
 async function issueTokensForUser(user, { ip, userAgent }) {
+  const { organizationAllowsUser } = require('./organizationAccess.service');
+  if (!(await organizationAllowsUser(user))) throw new AuthError(403, 'Tổ chức chưa được duyệt hoặc đã bị khóa', 'ORGANIZATION_DISABLED');
   const accessToken = signAccessToken({
     userId: String(user._id),
     role: user.role,
@@ -313,6 +316,8 @@ async function refresh({ refreshToken, ip, userAgent }) {
   if (!user || !user.isActive) {
     throw new AuthError(403, 'Tài khoản không còn khả dụng', 'ACCOUNT_DISABLED');
   }
+  const { organizationAllowsUser } = require('./organizationAccess.service');
+  if (!(await organizationAllowsUser(user))) throw new AuthError(403, 'Tổ chức chưa được duyệt hoặc đã bị khóa', 'ORGANIZATION_DISABLED');
 
   // --- Rotate: revoke bản ghi cũ, tạo bản ghi mới cùng family ---
   const now = Date.now();
@@ -329,19 +334,32 @@ async function refresh({ refreshToken, ip, userAgent }) {
 
   const newHash = hashToken(newJti);
 
-  stored.revokedAt = new Date();
-  stored.replacedByHash = newHash;
-  await stored.save();
-
-  await RefreshToken.create({
-    userId: user._id,
-    tokenHash: newHash,
-    family: stored.family,
-    familyExpiresAt: stored.familyExpiresAt,
-    expiresAt: nextExpiresAt,
-    createdByIp: ip,
-    userAgent
-  });
+  let claimed = false;
+  try {
+    await withTransaction(async session => {
+      const options = session ? { session } : {};
+      const prior = await RefreshToken.findOneAndUpdate(
+        { _id: stored._id, revokedAt: null, expiresAt: { $gt: new Date() } },
+        { $set: { revokedAt: new Date(), replacedByHash: newHash } },
+        options
+      );
+      if (!prior) throw new AuthError(401, 'Refresh token đã được dùng', 'REFRESH_TOKEN_REUSE');
+      claimed = true;
+      await RefreshToken.create([{
+        userId: user._id, tokenHash: newHash, family: stored.family,
+        familyExpiresAt: stored.familyExpiresAt, expiresAt: nextExpiresAt,
+        createdByIp: ip, userAgent
+      }], options);
+    });
+  } catch (error) {
+    if (claimed && !supportsMongoTransactions()) {
+      await RefreshToken.updateOne(
+        { _id: stored._id, replacedByHash: newHash },
+        { $set: { revokedAt: null, replacedByHash: null } }
+      ).catch(rollbackError => console.error('[auth] refresh rollback failed:', rollbackError));
+    }
+    throw error;
+  }
 
   const accessToken = signAccessToken({
     userId: String(user._id),

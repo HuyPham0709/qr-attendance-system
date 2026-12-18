@@ -13,7 +13,7 @@ async function listCheckInLogs(req, res, next) {
     const page = parsed.page;
     const limit = parsed.limit;
     const skip = (page - 1) * limit;
-    const { eventId, result, attendeeId } = parsed;
+    const { eventId, result, attendeeId, search } = parsed;
 
     const filter = {};
 
@@ -55,6 +55,16 @@ async function listCheckInLogs(req, res, next) {
 
     if (attendeeId) {
       filter.attendeeId = attendeeId;
+    }
+    if (search) {
+      const literal = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const Attendee = require('../models/Attendee.model');
+      const User = require('../models/User.model');
+      const [attendeeIds, userIds] = await Promise.all([
+        Attendee.find({ eventId: filter.eventId || { $exists: true }, $or: [{ fullName: { $regex: literal, $options: 'i' } }, { email: { $regex: literal, $options: 'i' } }] }).distinct('_id'),
+        User.find({ $or: [{ name: { $regex: literal, $options: 'i' } }, { email: { $regex: literal, $options: 'i' } }] }).distinct('_id')
+      ]);
+      filter.$or = [{ attendeeId: { $in: attendeeIds } }, { scannedBy: { $in: userIds } }];
     }
 
     const [logs, total] = await Promise.all([

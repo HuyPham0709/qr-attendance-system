@@ -231,6 +231,11 @@ export default function App() {
         scanState={scanner.state.scanState}
         response={scanner.state.lastScanResponse}
         onReset={scanner.actions.resetScan}
+        onSwitchEvent={() => {
+          scanner.actions.resetScan();
+          eventSelection.actions.clearSelection();
+          setCurrentScreen("event-picker");
+        }}
       />
 
       {selectedEvent && selectedGate && (

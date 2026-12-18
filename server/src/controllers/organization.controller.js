@@ -2,6 +2,20 @@ const mongoose = require('mongoose');
 const Organization = require('../models/Organization.model');
 const Event = require('../models/Event.model');
 const { ok, fail } = require('../utils/apiResponse');
+const { withTransaction } = require('../utils/mongoTransaction');
+
+async function changeOrganization(id, changes) {
+  let updated;
+  await withTransaction(async session => {
+    updated = await Organization.findByIdAndUpdate(id, { $set: changes }, { session, returnDocument: 'after', runValidators: true });
+    // Lock/unlock writes each Event too. Booking/check-in/review transactions
+    // writing that Event must retry against the current organization state.
+    if (updated && (changes.status || changes.isActive !== undefined)) {
+      await Event.updateMany({ organizationId: id }, { $inc: { __v: 1 } }, { session });
+    }
+  });
+  return updated;
+}
 const { authenticate, authorize } = require('../middlewares/auth.middleware');
 const { validate } = require('../middlewares/validate.middleware');
 const { createOrganizationSchema, updateOrganizationSchema } = require('../validators/organization.validator');
@@ -15,7 +29,8 @@ async function listOrganizations(req, res, next) {
 
     const filter = includeDeleted === 'true' ? {} : { isActive: { $ne: false } };
     if (search) {
-      filter.name = { $regex: search, $options: 'i' };
+      const literal = String(search).trim().slice(0, 100).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      filter.name = { $regex: literal, $options: 'i' };
     }
 
     const [orgs, total] = await Promise.all([
@@ -27,9 +42,14 @@ async function listOrganizations(req, res, next) {
       Organization.countDocuments(filter)
     ]);
 
+    const counts = await Event.aggregate([
+      { $match: { organizationId: { $in: orgs.map(org => org._id) } } },
+      { $group: { _id: '$organizationId', count: { $sum: 1 } } }
+    ]);
+    const countMap = new Map(counts.map(row => [String(row._id), row.count]));
     const orgsWithCount = orgs.map(org => ({
       ...org,
-      eventsCount: 0
+      eventsCount: countMap.get(String(org._id)) || 0
     }));
 
     return ok(res, {
@@ -62,7 +82,6 @@ async function getOrganization(req, res, next) {
 async function createOrganization(req, res, next) {
   try {
     const payload = req.body;
-    payload.ownerEmail = req.user.email;
 
     const org = await Organization.create(payload);
     return ok(res, org, 201);
@@ -86,7 +105,7 @@ async function updateOrganization(req, res, next) {
       return fail(res, 404, 'Không tìm thấy tổ chức', 'ORGANIZATION_NOT_FOUND');
     }
 
-    const updated = await Organization.findByIdAndUpdate(id, req.body, { new: true, runValidators: true });
+    const updated = await changeOrganization(id, req.body);
     return ok(res, updated);
   } catch (err) {
     if (err.code === 11000) {
@@ -108,7 +127,7 @@ async function deleteOrganization(req, res, next) {
       return fail(res, 404, 'Không tìm thấy tổ chức', 'ORGANIZATION_NOT_FOUND');
     }
 
-    await Organization.findByIdAndUpdate(id, { status: 'locked', isActive: false });
+    await changeOrganization(id, { status: 'locked', isActive: false });
     return ok(res, { message: 'Tổ chức đã được khóa' });
   } catch (err) {
     next(err);

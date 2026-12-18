@@ -36,6 +36,9 @@ async function getAttendeeQr(req, res) {
     if (!attendee) {
       return res.status(404).json({ success: false, message: 'Không tìm thấy attendee' });
     }
+    if (attendee.status === 'cancelled') {
+      return res.status(409).json({ success: false, message: 'Vé đã hủy, không thể lấy QR' });
+    }
 
     // ĐÃ VÁ: route này trước đây chỉ check role (authorize), không check
     // attendee có thuộc event/tổ chức mà req.user được phép động tới hay
@@ -117,15 +120,9 @@ async function getAttendeeQr(req, res) {
  * chữ ký HMAC của nó vẫn đúng toán học — không cần đổi qrSecret, không
  * cần blacklist token cũ ở đâu cả, chỉ 1 phép so sánh số nguyên.
  *
- * LƯU Ý RACE CONDITION: bước tăng qrVersion dùng $inc (atomic ở tầng
- * Mongo) nên 2 request revoke cùng lúc sẽ không bị mất 1 lần tăng. Nhưng
- * bước ghi lại qrCode mới (dòng dưới) là 1 update riêng, KHÔNG cùng 1
- * atomic operation với bước tăng version — nếu có 2 request revoke gần
- * như đồng thời, qrCode lưu cuối cùng trong DB có thể không khớp với
- * qrVersion mới nhất (request nào ghi qrCode sau sẽ thắng). Vì revoke là
- * thao tác admin, tần suất thấp, mình chấp nhận rủi ro này ở bản hiện tại
- * thay vì bọc thêm Redis lock (để dành pattern đó cho checkin.service.js,
- * nơi bắt buộc phải xử lý vì tần suất quét rất cao).
+ * qrVersion và qrCode phải được ghi trong CÙNG một update với điều kiện
+ * qrVersion cũ. Nếu thao tác đồng thời thắng trước, đọc phiên bản mới rồi
+ * tạo lại token. Không cần khóa Redis cho một document MongoDB.
  */
 async function revokeAttendeeQr(req, res) {
   try {
@@ -149,37 +146,32 @@ async function revokeAttendeeQr(req, res) {
       return res.status(403).json({ success: false, message: 'Bạn không có quyền thu hồi QR của attendee này' });
     }
 
-    // Atomic increment — không đọc rồi ghi lại (tránh mất update khi có
-    // 2 request revoke cùng lúc).
-    const attendee = await Attendee.findByIdAndUpdate(
-      id,
-      { $inc: { qrVersion: 1 } },
-      { new: true }
-    ).select('+qrSecret');
-
-    if (!attendee) {
-      return res.status(404).json({ success: false, message: 'Không tìm thấy attendee' });
-    }
-
-    const newQrCode = generateQRToken({
-      attendeeId: attendee._id.toString(),
-      eventId: attendee.eventId.toString(),
-      qrSecret: attendee.qrSecret,
-      version: attendee.qrVersion,
-      ttlMinutes: 0
-    });
-
-    attendee.qrCode = newQrCode;
-    await attendee.save();
-
-    return res.json({
-      success: true,
-      message: 'Đã thu hồi QR cũ và phát hành QR mới.',
-      data: {
-        attendeeId: attendee._id,
-        qrVersion: attendee.qrVersion
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const current = await Attendee.findById(id).select('+qrSecret');
+      if (!current) return res.status(404).json({ success: false, message: 'Không tìm thấy attendee' });
+      if (current.status === 'cancelled') return res.status(409).json({ success: false, message: 'Vé đã hủy' });
+      const oldVersion = current.qrVersion || 1;
+      const newQrCode = generateQRToken({
+        attendeeId: current._id.toString(),
+        eventId: current.eventId.toString(),
+        qrSecret: current.qrSecret,
+        version: oldVersion + 1,
+        ttlMinutes: 0
+      });
+      const updated = await Attendee.findOneAndUpdate(
+        { _id: id, status: { $ne: 'cancelled' }, qrVersion: oldVersion === 1 ? { $in: [null, 1] } : oldVersion },
+        { $inc: { qrVersion: 1 }, $set: { qrCode: newQrCode } },
+        { returnDocument: 'after' }
+      );
+      if (updated) {
+        return res.json({
+          success: true,
+          message: 'Đã thu hồi QR cũ và phát hành QR mới.',
+          data: { attendeeId: updated._id, qrVersion: updated.qrVersion }
+        });
       }
-    });
+    }
+    return res.status(409).json({ success: false, message: 'Có nhiều thao tác thu hồi đồng thời. Vui lòng thử lại.' });
   } catch (error) {
     console.error('Lỗi khi revoke QR attendee:', error);
     return res.status(500).json({ success: false, message: error.message });

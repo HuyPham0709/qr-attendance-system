@@ -31,6 +31,7 @@ export default function App() {
   }, [ticketTypes]);
 
   const handleBuyTickets = () => {
+    if (!event || new Date(event.endAt).getTime() <= Date.now()) return;
     const total = Object.values(tickets).reduce((s, v) => s + v, 0);
     if (total === 0) return;
     setIsCheckoutOpen(true);

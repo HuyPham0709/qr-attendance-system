@@ -9,6 +9,8 @@ const createOrganizationSchema = z.object({
   ownerEmail: z.string().trim().email('Email không hợp lệ').optional()
 });
 
-const updateOrganizationSchema = createOrganizationSchema.partial().omit({ slug: true });
+const updateOrganizationSchema = createOrganizationSchema.partial().omit({ slug: true }).extend({
+  ownerEmail: z.union([z.string().trim().email('Email không hợp lệ'), z.literal('')]).optional()
+});
 
 module.exports = { createOrganizationSchema, updateOrganizationSchema };

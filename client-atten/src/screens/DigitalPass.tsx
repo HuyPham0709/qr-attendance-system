@@ -34,7 +34,7 @@ export default function DigitalPass({ attendee, event, onBack }: Props) {
 
     const refreshStatus = async () => {
       try {
-        const results = await lookupTickets(attendee.email, event._id);
+        const results = await lookupTickets(attendee.email, attendee.ticketCode, event._id);
         const mine = results.find((r) => r.id === attendee.attendeeId);
         if (!mine || cancelled) return;
         if (mine.status === "cancelled") setStatus("revoked");
@@ -53,13 +53,13 @@ export default function DigitalPass({ attendee, event, onBack }: Props) {
       cancelled = true;
       clearInterval(id);
     };
-  }, [attendee.email, attendee.attendeeId, event._id]);
+  }, [attendee.email, attendee.ticketCode, attendee.attendeeId, event._id]);
 
   const handleResendEmail = async () => {
     setResending(true);
     setResendError(null);
     try {
-      const res = await resendQrEmail(attendee.attendeeId);
+      const res = await resendQrEmail(attendee.attendeeId, attendee.ticketCode);
       // res.emailSent === false nghĩa là backend đang ở dev-mode (chưa cấu
       // hình SMTP_HOST trong .env) — email CHƯA thực sự được gửi, chỉ log
       // ra console server (xem services/email.service.js). Trước đây FE

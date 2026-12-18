@@ -15,7 +15,7 @@ export async function listTicketTypes(eventId: string) {
   return get<{ data: TicketTypeItem[]; pagination: { total: number } }>(`/api/ticket-types?eventId=${encodeURIComponent(eventId)}&limit=100`)
 }
 
-export async function createTicketType(data: { eventId: string; name: string; price: number; quantityLimit: number; description?: string }) {
+export async function createTicketType(data: { eventId: string; name: string; price: number; quantityLimit?: number | null; description?: string }) {
   return post<TicketTypeItem>('/api/ticket-types', data)
 }
 

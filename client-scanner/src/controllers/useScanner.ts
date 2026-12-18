@@ -2,7 +2,7 @@ import { useState, useCallback } from "react";
 import type { ScanHistoryEntry, ScanResponse } from "../models/types";
 import { recordScan, getScanHistory } from "../models/api";
 
-export type ScanState = "idle" | "scanning" | "success" | "offline_pending" | "duplicate" | "invalid" | "expired" | "wrong_geo" | "revoked" | "system_error";
+export type ScanState = "idle" | "scanning" | "success" | "offline_pending" | "duplicate" | "invalid" | "expired" | "wrong_geo" | "wrong_event" | "not_assigned" | "revoked" | "event_not_open" | "system_error";
 
 export interface ScannerState {
   scanState: ScanState;
@@ -52,8 +52,14 @@ export function useScanner() {
                 ? "expired"
                 : response.result === "wrong_geo"
                   ? "wrong_geo"
+              : response.result === "wrong_event"
+                ? "wrong_event"
+              : response.result === "not_assigned"
+                ? "not_assigned"
                   : response.result === "revoked"
                     ? "revoked"
+                    : response.result === "event_not_open"
+                      ? "event_not_open"
                     : response.result === "system_error"
                       ? "system_error"
                       : "invalid";

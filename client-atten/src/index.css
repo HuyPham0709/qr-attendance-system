@@ -128,9 +128,9 @@ html[data-theme='dark'] [class~='text-slate-600'] { color: #bdd0c4 !important; }
 html[data-theme='dark'] [class*='text-[#8E9893]'],
 html[data-theme='dark'] [class~='text-slate-500'] { color: #9eb5a7 !important; }
 /* Keep dark ink on the lime stock badge and soften the selected ticket surface. */
-html[data-theme='dark'] .ticket-availability-badge { color: #14211d !important; background-color: #b4df62 !important; }
 html[data-theme='dark'] .ticket-option { background-color: #20352c !important; }
 html[data-theme='dark'] .ticket-option [class*='text-[#14211D]'] { color: #d5e4d8 !important; }
+html[data-theme='dark'] .ticket-option .ticket-availability-badge { color: #14211d !important; background-color: #b4df62 !important; }
 html[data-theme='dark'] .ticket-stub,
 html[data-theme='dark'] .ticket-notch-left::before,
 html[data-theme='dark'] .ticket-notch-right::after { background: #192a24; }

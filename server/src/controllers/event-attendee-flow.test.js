@@ -1,12 +1,21 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const mongoose = require('mongoose');
+const { testOrganization, cleanupTestOrganizations } = require('../testHelpers/organizations');
+const crypto = require('node:crypto');
 const XLSX = require('xlsx');
+// Keep this integration test local: ticket delivery is a separate SMTP flow.
+process.env.SMTP_HOST = '';
 const Event = require('../models/Event.model');
 const TicketType = require('../models/TicketType.model');
 const Attendee = require('../models/Attendee.model');
 const CheckInLog = require('../models/CheckInLog.model');
-const { importAttendees, listAttendees, registerAttendee, createAttendee } = require('./attendee.controller');
+const User = require('../models/User.model');
+const RegistrationChallenge = require('../models/RegistrationChallenge.model');
+const { importAttendees, listAttendees, getAttendee, registerAttendee, createAttendee, lookupTickets, resendQrEmail } = require('./attendee.controller');
+const { updateAttendeeSchema, lookupTicketsSchema, resendQrEmailSchema } = require('../validators/attendee.validator');
+const { revokeAttendeeQr } = require('./qr.controller');
+const { verifyQRToken } = require('../services/qrEngine.service');
 
 function response() {
   return {
@@ -16,11 +25,22 @@ function response() {
   };
 }
 
+async function verifiedBody(payload) {
+  const _id = new mongoose.Types.ObjectId();
+  const verificationCode = '123456';
+  const codeHash = crypto.createHmac('sha256', process.env.JWT_ACCESS_SECRET)
+    .update(`${_id}:${verificationCode}`).digest('hex');
+  await RegistrationChallenge.create({ _id, ...payload, codeHash, expiresAt: new Date(Date.now() + 600000) });
+  return { challengeId: String(_id), verificationCode };
+}
+
 test('event slug and Excel import preserve all attendee states and totals', async () => {
   const organizationId = new mongoose.Types.ObjectId();
   let event;
-  await mongoose.connect(process.env.MONGODB_URI);
+  let staff;
+  await mongoose.connect(process.env.MONGODB_URI, { dbName: 'qr_attendance_test_events' });
   try {
+    await testOrganization(organizationId);
     event = await Event.create({
       organizationId, name: 'Review Event Slug',
       startAt: new Date(Date.now() + 3600000), endAt: new Date(Date.now() + 7200000),
@@ -67,6 +87,16 @@ test('event slug and Excel import preserve all attendee states and totals', asyn
     const all = response();
     await listAttendees({ user: { role: 'super_admin' }, query: { eventId: String(event._id) } }, all, error => { throw error; });
     assert.equal(all.body.data.pagination.total, 4);
+    assert.equal(all.body.data.data[0].qrCode, undefined);
+    staff = await User.create({ organizationId, email: `staff-${event._id}@example.test`, passwordHash: 'test-only', role: 'scanner_staff', assignedEvents: [] });
+    const forbiddenDetail = response();
+    await getAttendee({ params: { id: String(saved[0]._id) }, user: { id: String(staff._id), role: 'scanner_staff' } }, forbiddenDetail, error => { throw error; });
+    assert.equal(forbiddenDetail.statusCode, 403);
+    await User.updateOne({ _id: staff._id }, { $set: { assignedEvents: [event._id] } });
+    const allowedDetail = response();
+    await getAttendee({ params: { id: String(saved[0]._id) }, user: { id: String(staff._id), role: 'scanner_staff' } }, allowedDetail, error => { throw error; });
+    assert.equal(allowedDetail.statusCode, 200);
+    assert.equal(allowedDetail.body.data.qrCode, undefined);
 
     await TicketType.findByIdAndUpdate(ticket._id, { quantityLimit: 4 });
     const createResult = response();
@@ -78,21 +108,74 @@ test('event slug and Excel import preserve all attendee states and totals', asyn
     assert.equal(await Attendee.countDocuments({ eventId: event._id }), 4);
 
     const paidTicket = await TicketType.create({ eventId: event._id, name: 'Vé trả phí cũ', price: 100000 });
-    await Event.findByIdAndUpdate(event._id, { status: 'published' });
+    await Event.findByIdAndUpdate(event._id, { status: 'published', reviewStatus: 'approved' });
     const paidResult = response();
-    await registerAttendee({ body: {
+    await registerAttendee({ body: await verifiedBody({
       eventId: String(event._id), ticketTypeId: String(paidTicket._id),
       fullName: 'Không phát vé trả phí', email: `paid-${event._id}@example.test`
-    } }, paidResult, error => { throw error; });
+    }) }, paidResult, error => { throw error; });
     assert.equal(paidResult.statusCode, 409);
     assert.equal(await Attendee.countDocuments({ eventId: event._id }), 4);
+
+    await TicketType.findByIdAndUpdate(ticket._id, { quantityLimit: 5 });
+    const freeResult = response();
+    const freeBody = await verifiedBody({
+      eventId: String(event._id), ticketTypeId: String(ticket._id),
+      fullName: 'Vé miễn phí mới', email: `free-${event._id}@example.test`
+    });
+    const wrongCode = response();
+    await registerAttendee({ body: { ...freeBody, verificationCode: '000000' } }, wrongCode, error => { throw error; });
+    assert.equal(wrongCode.statusCode, 400);
+    assert.equal(await Attendee.countDocuments({ eventId: event._id }), 4);
+    await registerAttendee({ body: freeBody }, freeResult, error => { throw error; });
+    assert.equal(freeResult.statusCode, 201);
+    assert.ok((await RegistrationChallenge.findById(freeBody.challengeId)).usedAt);
+    assert.match(freeResult.body.data.attendee.ticketCode, /^[2-9A-HJ-NP-Z]{6}$/);
+    assert.equal((await TicketType.findById(ticket._id)).quantitySold, 5);
+    assert.equal((await Event.findById(event._id)).stats.totalRegistered, 5);
+    assert.equal(updateAttendeeSchema.safeParse({ status: 'checked_in' }).success, false);
+    assert.equal(updateAttendeeSchema.safeParse({ ticketTypeId: String(ticket._id) }).success, false);
+    const attendeeId = String(freeResult.body.data.attendee.id);
+    const ticketCode = freeResult.body.data.attendee.ticketCode;
+    assert.equal(lookupTicketsSchema.safeParse({ email: `free-${event._id}@example.test` }).success, false);
+    assert.equal(resendQrEmailSchema.safeParse({ attendeeId }).success, false);
+    const wrongLookup = response();
+    await lookupTickets({ query: { email: `free-${event._id}@example.test`, ticketCode: 'AAAAAA' } }, wrongLookup, error => { throw error; });
+    assert.equal(wrongLookup.body.data.length, 0);
+    const validLookup = response();
+    await lookupTickets({ query: { email: `free-${event._id}@example.test`, ticketCode } }, validLookup, error => { throw error; });
+    assert.equal(validLookup.body.data.length, 1);
+    assert.equal(validLookup.body.data[0].qrDataUrl, null);
+    const wrongResend = response();
+    await resendQrEmail({ body: { attendeeId, ticketCode: 'AAAAAA' } }, wrongResend, error => { throw error; });
+    assert.equal(wrongResend.statusCode, 404);
+    const validResend = response();
+    await resendQrEmail({ body: { attendeeId, ticketCode } }, validResend, error => { throw error; });
+    assert.equal(validResend.body.data.qrDataUrl, undefined);
+    const revokeResponses = [response(), response()];
+    await Promise.all(revokeResponses.map(res => revokeAttendeeQr({ params: { id: attendeeId }, user: { role: 'super_admin' } }, res)));
+    assert.deepEqual(revokeResponses.map(res => res.statusCode), [200, 200]);
+    const afterRevoke = await Attendee.findById(attendeeId).select('+qrSecret');
+    assert.equal(afterRevoke.qrVersion, 3);
+    assert.equal(verifyQRToken(afterRevoke.qrCode, { qrSecret: afterRevoke.qrSecret }).version, 3);
+    await Event.findByIdAndUpdate(event._id, { endAt: new Date(Date.now() - 1000) });
+    const endedResult = response();
+    await registerAttendee({ body: await verifiedBody({
+      eventId: String(event._id), ticketTypeId: String(ticket._id),
+      fullName: 'Vé muộn', email: `late-${event._id}@example.test`
+    }) }, endedResult, error => { throw error; });
+    assert.equal(endedResult.statusCode, 409);
+    assert.equal(endedResult.body.code, 'EVENT_ENDED');
   } finally {
     if (event) {
+      if (staff) await User.deleteOne({ _id: staff._id });
       await CheckInLog.deleteMany({ eventId: event._id });
+      await RegistrationChallenge.deleteMany({ eventId: event._id });
       await Attendee.deleteMany({ eventId: event._id });
       await TicketType.deleteMany({ eventId: event._id });
       await Event.deleteOne({ _id: event._id });
     }
+    await cleanupTestOrganizations();
     await mongoose.disconnect();
   }
 });

@@ -40,8 +40,8 @@ async function syncBatch(req, res, next) {
     }
 
     // Kiểm tra gateCode nếu event có cấu hình danh sách gates
-    if (gate && Array.isArray(event.settings?.gates) && event.settings.gates.length > 0) {
-      const validGates = event.settings.gates.map((g) => (typeof g === 'string' ? g : g.code || g.name));
+    if (Array.isArray(event.gates) && event.gates.length > 0) {
+      const validGates = event.gates.map((g) => g.code);
       if (!validGates.includes(gate)) {
         return fail(res, 400, `Cổng '${gate}' không thuộc danh sách cổng hợp lệ của sự kiện.`, 'INVALID_GATE');
       }
@@ -49,19 +49,17 @@ async function syncBatch(req, res, next) {
 
     const now = Date.now();
     const serverReceivedAt = new Date(now);
+    if (records.some(record => record.clientTimestamp && (
+      !Number.isFinite(new Date(record.clientTimestamp).getTime()) ||
+      +new Date(record.clientTimestamp) > now + MAX_FUTURE_DRIFT_MS ||
+      +new Date(record.clientTimestamp) < now - MAX_PAST_DRIFT_MS
+    ))) {
+      return fail(res, 400, 'Thời điểm quét phải nằm trong 7 ngày qua và không vượt quá 5 phút tương lai.', 'INVALID_SCAN_TIME');
+    }
 
     // Lọc và chuẩn hoá records
     const normalizedRecords = records.map((record) => {
-      let clientTs = record.clientTimestamp ? new Date(record.clientTimestamp) : serverReceivedAt;
-      const tsValue = clientTs.getTime();
-
-      // Kiểm tra time drift
-      if (tsValue > now + MAX_FUTURE_DRIFT_MS) {
-        // Timestamp tương lai bất thường -> gán lại bằng thời gian server nhận
-        clientTs = serverReceivedAt;
-      } else if (tsValue < now - MAX_PAST_DRIFT_MS) {
-        // Timestamp quá cũ -> giữ nguyên nhưng server sẽ từ chối nếu token hết hạn
-      }
+      const clientTs = record.clientTimestamp ? new Date(record.clientTimestamp) : serverReceivedAt;
 
       return {
         ...record,
@@ -83,6 +81,7 @@ async function syncBatch(req, res, next) {
                 eventId,
                 ownerUserId: req.user?.id,
                 token: record.token,
+                geo: record.geo,
                 gate,
                 deviceId,
                 clientTimestamp: record.clientTimestamp,
@@ -104,6 +103,7 @@ async function syncBatch(req, res, next) {
               eventId,
               ownerUserId: req.user?.id,
               token: record.token,
+              geo: record.geo,
               gate,
               deviceId,
               clientTimestamp: record.clientTimestamp,
@@ -117,8 +117,19 @@ async function syncBatch(req, res, next) {
       withClientId.length > 0
         ? await SyncQueue.find({
             clientScanId: { $in: withClientId.map((record) => record.clientScanId) }
-          }).select('_id')
+          }).select('_id eventId ownerUserId clientScanId token')
         : [];
+
+    // A scan ID is globally unique. A reused ID must not let another user
+    // observe or process a record belonging to a different event/device.
+    const requestedById = new Map(withClientId.map(record => [record.clientScanId, record]));
+    if (idempotentDocs.some(doc =>
+      String(doc.eventId) !== String(eventId) ||
+      String(doc.ownerUserId) !== String(req.user?.id) ||
+      doc.token !== requestedById.get(doc.clientScanId)?.token
+    )) {
+      return fail(res, 409, 'clientScanId đã thuộc một lượt quét khác', 'CLIENT_SCAN_ID_CONFLICT');
+    }
 
     const recordIds = [...idempotentDocs, ...legacyDocs].map((doc) => doc._id);
 

@@ -6,8 +6,6 @@ import { loginApi, verify2FAApi, setup2FAApi, confirmSetup2FAApi, AuthUser } fro
 import {
   QrCode,
   ShieldCheck,
-  Broadcast,
-  CheckCircle,
   Eye,
   EyeSlash,
   ArrowRight,
@@ -115,12 +113,6 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
     }
   }
 
-  const fillDemo = (demoEmail: string) => {
-    setEmail(demoEmail)
-    setPassword('123456')
-    setError('')
-  }
-
   return (
     <div className="min-h-screen flex bg-[#F4F1E8] text-[#14211D]">
       {/* Left Operations Venue Board */}
@@ -142,68 +134,16 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
             <div>
               <div className="text-white font-bold text-lg tracking-tight flex items-center gap-2">
                 VENUE DESK
-                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#C7F36B] text-[#14211D] font-extrabold uppercase">
-                  v2.0
-                </span>
               </div>
-              <div className="text-[#8E9893] text-xs font-mono">Event Control Room System</div>
+              <div className="text-[#8E9893] text-xs font-mono">Quản trị sự kiện</div>
             </div>
           </div>
 
-          {/* Operational Shift & Gate Board */}
-          <div className="space-y-4 mb-8">
-            <div className="text-[11px] font-mono uppercase tracking-widest text-[#8E9893] flex items-center gap-2">
-              <Broadcast size={14} className="text-[#C7F36B]" />
-              Bảng Giám Sát Vận Hành Thực Địa
-            </div>
-
-            <div className="bg-[#1E2E29] border border-[#2B4039] rounded-xl p-5 space-y-4">
-              <div className="flex items-center justify-between pb-3 border-b border-[#2B4039]">
-                <div>
-                  <div className="text-xs text-[#8E9893] uppercase font-mono">Trạng thái mã hóa QR</div>
-                  <div className="text-sm font-semibold text-[#FFFDF7]">AES-256-GCM + HMAC-SHA256</div>
-                </div>
-                <span className="px-2 py-1 rounded text-[11px] font-mono bg-[#EAF6F0]/15 text-[#C7F36B] border border-[#C7F36B]/30 flex items-center gap-1">
-                  <CheckCircle size={13} weight="fill" /> Active
-                </span>
-              </div>
-
-              <div className="space-y-2 text-xs">
-                <div className="flex items-center justify-between py-1 border-b border-[#2B4039]/60">
-                  <span className="text-[#8E9893] font-mono">Cổng 01 (Gate A - VIP)</span>
-                  <span className="text-[#FFFDF7] font-semibold flex items-center gap-1.5">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#C7F36B]" /> Sẵn sàng soát vé
-                  </span>
-                </div>
-                <div className="flex items-center justify-between py-1 border-b border-[#2B4039]/60">
-                  <span className="text-[#8E9893] font-mono">Cổng 02 (Gate B - Khán giả)</span>
-                  <span className="text-[#FFFDF7] font-semibold flex items-center gap-1.5">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#C7F36B]" /> Sẵn sàng soát vé
-                  </span>
-                </div>
-                <div className="flex items-center justify-between py-1">
-                  <span className="text-[#8E9893] font-mono">Hàng đợi Ngoại tuyến (Offline Queue)</span>
-                  <span className="text-[#C7F36B] font-mono">IndexedDB v2 · Auto Sync</span>
-                </div>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div className="bg-[#1E2E29]/60 border border-[#2B4039] rounded-lg p-3">
-                <div className="text-[10px] font-mono uppercase text-[#8E9893]">Phân quyền truy cập</div>
-                <div className="text-xs font-semibold text-[#FFFDF7] mt-0.5">Super Admin &amp; Organizer</div>
-              </div>
-              <div className="bg-[#1E2E29]/60 border border-[#2B4039] rounded-lg p-3">
-                <div className="text-[10px] font-mono uppercase text-[#8E9893]">Bảo mật phiên</div>
-                <div className="text-xs font-semibold text-[#C7F36B] mt-0.5">HttpOnly Cookie + JWT</div>
-              </div>
-            </div>
-          </div>
+          <h2 className="max-w-sm text-4xl font-bold leading-tight">Quản lý sự kiện, điểm danh và soát vé.</h2>
         </div>
 
         <div className="relative z-10 text-[#8E9893] text-xs font-mono border-t border-[#20332D] pt-4 flex items-center justify-between">
-          <span>Venue Signal Protocol</span>
-          <span>Security Hardened · 2026</span>
+          <span>VENUE DESK</span>
         </div>
       </div>
 
@@ -232,7 +172,7 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
             <Input
               label="Địa chỉ Email"
               type="email"
-              placeholder="admin@demo.com"
+              placeholder="ten@tochuc.vn"
               value={email}
               onChange={setEmail}
             />
@@ -266,30 +206,6 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
             </Button>
           </form>
 
-          {/* Quick Demo Fill Buttons */}
-          <div className="mt-6 pt-5 border-t border-[#E2DDD0]">
-            <div className="text-[11px] font-mono uppercase text-[#8E9893] mb-2.5">
-              Tài khoản thử nghiệm nhanh (Mật khẩu: 123456):
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => fillDemo('admin@demo.com')}
-                className="px-2.5 py-1.5 text-xs text-left rounded-md border border-[#E2DDD0] bg-[#F4F1E8] hover:bg-[#ECE8DD] text-[#14211D] font-medium transition-colors cursor-pointer"
-              >
-                <span className="font-bold block">Super Admin</span>
-                <span className="text-[10px] text-[#8E9893] font-mono">admin@demo.com</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => fillDemo('organizer@demo.com')}
-                className="px-2.5 py-1.5 text-xs text-left rounded-md border border-[#E2DDD0] bg-[#F4F1E8] hover:bg-[#ECE8DD] text-[#14211D] font-medium transition-colors cursor-pointer"
-              >
-                <span className="font-bold block">Ban Tổ Chức</span>
-                <span className="text-[10px] text-[#8E9893] font-mono">organizer@demo.com</span>
-              </button>
-            </div>
-          </div>
         </div>
       </div>
 

@@ -138,24 +138,28 @@ export function getAnnouncements(eventId: string): Promise<ApiAnnouncement[]> {
 // Attendee (public, không cần đăng nhập)
 // ---------------------------------------------------------------------------
 
-export function registerAttendee(
-  payload: RegisterAttendeePayload
-): Promise<RegisterAttendeeResponse> {
+export function requestRegistrationCode(payload: RegisterAttendeePayload): Promise<{ challengeId: string; expiresAt: string }> {
+  return request<{ challengeId: string; expiresAt: string }>('/api/attendees/register/request-code', {
+    method: 'POST', body: payload
+  });
+}
+
+export function registerAttendee(challengeId: string, verificationCode: string): Promise<RegisterAttendeeResponse> {
   return request<RegisterAttendeeResponse>('/api/attendees/register', {
     method: 'POST',
-    body: payload
+    body: { challengeId, verificationCode }
   });
 }
 
-export function lookupTickets(email: string, eventId?: string): Promise<LookupAttendeeResult[]> {
+export function lookupTickets(email: string, ticketCode: string, eventId?: string): Promise<LookupAttendeeResult[]> {
   return request<LookupAttendeeResult[]>('/api/attendees/lookup', {
-    query: { email, eventId }
+    query: { email, ticketCode, eventId }
   });
 }
 
-export function resendQrEmail(attendeeId: string): Promise<ResendQrResponse> {
+export function resendQrEmail(attendeeId: string, ticketCode: string): Promise<ResendQrResponse> {
   return request<ResendQrResponse>('/api/attendees/resend', {
     method: 'POST',
-    body: { attendeeId }
+    body: { attendeeId, ticketCode }
   });
 }

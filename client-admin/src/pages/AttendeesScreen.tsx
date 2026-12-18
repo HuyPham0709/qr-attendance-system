@@ -240,8 +240,8 @@ export function AttendeesScreen({ user }: AttendeesScreenProps) {
 
   async function resend(item: AttendeeItem) {
     try {
-      const result = await resendQrEmail(item._id)
-      notify(result.emailSent ? 'Đã gửi lại email vé QR thành công' : 'Đã tạo lại QR (email mock)')
+      const result = await resendQrEmail(item._id, item.ticketCode || item._id)
+      notify(result.emailSent ? 'Đã gửi lại email vé QR thành công' : 'SMTP chưa cấu hình; email chưa được gửi')
     } catch (err: any) {
       notify(err.message || 'Không thể gửi lại email', 'error')
     }

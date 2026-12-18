@@ -27,7 +27,7 @@ async function main() {
           eventId: event._id, ticketTypeId: ticket._id,
           fullName: `DEMO Kiểm thử ${status} ${i + 1}`,
           email, status,
-          checkIn: checkInAt ? { isCheckedIn: true, checkInAt, gate: event.gates[0]?.code || 'DEMO_GATE', method: 'manual' } : undefined
+          checkIn: checkInAt ? { isCheckedIn: true, checkInAt, gate: event.gates[0]?.code || 'DEMO_GATE', method: 'manual', manualReason: 'Dữ liệu mẫu phục vụ kiểm thử giao diện' } : undefined
         });
         await TicketType.updateOne({ _id: ticket._id }, { $inc: { quantitySold: 1 } });
         if (checkInAt) await CheckInLog.create({ eventId: event._id, attendeeId: attendee._id, result: 'success', method: 'manual', gate: event.gates[0]?.code || 'DEMO_GATE', deviceId: 'review-seed', createdAt: checkInAt });

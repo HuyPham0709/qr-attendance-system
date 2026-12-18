@@ -29,7 +29,7 @@ router.get('/:id', optionalAuthenticate, getTicketTypeById);
 router.post(
   '/',
   authenticate,
-  authorize('organizer', 'super_admin'),
+  authorize('organizer'),
   validate(createTicketTypeSchema),
   createTicketType
 );
@@ -38,7 +38,7 @@ router.post(
 router.patch(
   '/:id',
   authenticate,
-  authorize('organizer', 'super_admin'),
+  authorize('organizer'),
   validate(updateTicketTypeSchema),
   updateTicketTypeById
 );
@@ -47,7 +47,7 @@ router.patch(
 router.delete(
   '/:id',
   authenticate,
-  authorize('organizer', 'super_admin'),
+  authorize('organizer'),
   deleteTicketTypeById
 );
 

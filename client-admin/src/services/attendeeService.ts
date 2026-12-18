@@ -7,7 +7,7 @@ export interface AttendeeItem {
   fullName: string;
   email: string;
   phone?: string;
-  qrCode: string;
+  ticketCode?: string;
   qrVersion: number;
   status: 'registered' | 'checked_in' | 'checked_out' | 'cancelled' | 'no_show';
   checkIn: {
@@ -78,8 +78,8 @@ export async function revokeAttendeeQr(id: string): Promise<{ attendeeId: string
   return post<{ attendeeId: string; qrVersion: number }>(`/api/attendees/${id}/qr/revoke`, {});
 }
 
-export async function resendQrEmail(attendeeId: string): Promise<{ emailSent: boolean; qrDataUrl: string }> {
-  return post<{ emailSent: boolean; qrDataUrl: string }>('/api/attendees/resend', { attendeeId });
+export async function resendQrEmail(attendeeId: string, ticketCode: string): Promise<{ emailSent: boolean }> {
+  return post<{ emailSent: boolean }>('/api/attendees/resend', { attendeeId, ticketCode });
 }
 
 export async function manualCheckIn(data: {

@@ -10,6 +10,7 @@ const syncQueueSchema = new mongoose.Schema({
   token: { type: String, required: true }, // QR token quét được lúc offline
   gate: String,
   deviceId: String,
+  geo: { lat: Number, lng: Number },
   clientTimestamp: Date,
   serverReceivedAt: { type: Date, default: Date.now },
   processedAt: Date,
@@ -22,6 +23,8 @@ const syncQueueSchema = new mongoose.Schema({
   attemptCount: { type: Number, default: 0 },
   lastErrorCode: String,
   nextRetryAt: Date,
+  leaseUntil: Date,
+  leaseId: String,
   outcome: String,
   resultMessage: String,
   processResult: String,

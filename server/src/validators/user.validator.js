@@ -17,4 +17,8 @@ const updateUserSchema = z.object({
   assignedEvents: z.array(z.string().regex(/^[a-fA-F0-9]{24}$/)).optional()
 });
 
-module.exports = { createUserSchema, updateUserSchema };
+const assignEventsSchema = z.object({
+  eventIds: z.array(z.string().regex(/^[a-fA-F0-9]{24}$/)).max(1000)
+});
+
+module.exports = { createUserSchema, updateUserSchema, assignEventsSchema };

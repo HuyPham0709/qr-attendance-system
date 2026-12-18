@@ -1,6 +1,17 @@
 import React from 'react'
 import { StatusBadgeType, EventStatus, ScanResult } from '../../types'
 import { CheckCircle, Clock, XCircle, WarningCircle, EyeSlash } from '@phosphor-icons/react'
+import { ScanOutcome, scanResultLabels, scanResultTone } from '../../utils/scanResults'
+
+export function ScanOutcomeBadge({ result }: { result: ScanOutcome }) {
+  const Icon = result === 'success' ? CheckCircle : ['duplicate', 'wrong_geo', 'event_not_open'].includes(result) ? WarningCircle : XCircle
+  return (
+    <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold border ${scanResultTone(result)}`}>
+      <Icon size={13} weight="fill" aria-hidden="true" className="shrink-0" />
+      <span>{scanResultLabels[result] || 'Kết quả chưa xác định'}</span>
+    </span>
+  )
+}
 
 export function StatusBadge({ status }: { status: StatusBadgeType }) {
   const raw = String(status || '')

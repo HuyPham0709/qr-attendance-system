@@ -12,22 +12,13 @@ const SyncQueue = require('../models/SyncQueue.model');
 const Attendee = require('../models/Attendee.model');
 const Event = require('../models/Event.model');
 const CheckInLog = require('../models/CheckInLog.model');
-const { getIO } = require('../config/socket');
+const { emitCheckInActivity } = require('./checkinActivity.service');
 const { withTransaction } = require('../utils/mongoTransaction');
+const { organizationIsActive, checkInEventFilter } = require('./eventPolicy.service');
 const { OUTCOMES, decodeAttendeeIdFromToken, evaluateCheckIn } = require('./checkin.service');
 
 const MAX_RETRY_ATTEMPTS = 5;
-
-/**
- * Emit real-time cho dashboard Organizer.
- */
-function emitCheckInUpdate(eventId, payload) {
-  try {
-    getIO().to(`event:${eventId}`).emit('checkin:new', payload);
-  } catch (err) {
-    console.error('[sync.service] Lỗi emit checkin:new:', err);
-  }
-}
+const { randomUUID } = require('crypto');
 
 /**
  * Ghi CheckInLog — KHÔNG nuốt lỗi.
@@ -61,6 +52,7 @@ async function writeLog({
 
   const saveOpts = session ? { session } : {};
   await logDoc.save(saveOpts);
+  if (!session && result !== OUTCOMES.SUCCESS) void emitCheckInActivity(logDoc);
   return logDoc;
 }
 
@@ -75,6 +67,9 @@ async function processOneRecord(record, { scannedBy } = {}) {
   if (record.clientScanId) {
     const existingLog = await CheckInLog.findOne({ clientScanId: record.clientScanId });
     if (existingLog) {
+      if (String(existingLog.eventId || '') !== String(record.eventId || '')) {
+        return { status: 'rejected', outcome: OUTCOMES.INVALID_QR, terminal: true, message: 'Mã lượt quét thuộc sự kiện khác.' };
+      }
       if (existingLog.result === OUTCOMES.SUCCESS) {
         return {
           status: 'processed',
@@ -114,14 +109,27 @@ async function processOneRecord(record, { scannedBy } = {}) {
   }
 
   const attendee = await Attendee.findById(routing.attendeeId).select('+qrSecret');
+  // Authorize the queued event before touching the event encoded in the QR.
+  // A foreign attendee must never be mutated or referenced in this event's log.
+  if (attendee && String(attendee.eventId) !== String(record.eventId)) {
+    await writeLog({ eventId: record.eventId, clientScanId: record.clientScanId,
+      result: OUTCOMES.INVALID_QR, scannedBy, gate: record.gate,
+      errorMessage: 'Vé thuộc sự kiện khác.' });
+    return { status: 'rejected', outcome: OUTCOMES.INVALID_QR, terminal: true, message: 'Vé thuộc sự kiện khác.' };
+  }
   const event = attendee ? await Event.findById(attendee.eventId) : null;
 
   const result = evaluateCheckIn({
     token: record.token,
     attendee,
     event,
-    now: record.clientTimestamp ? new Date(record.clientTimestamp).getTime() : Date.now()
+    geo: record.geo,
+    now: Date.now()
   });
+  if (result.outcome === OUTCOMES.SUCCESS && !await organizationIsActive(event.organizationId)) {
+    result.outcome = OUTCOMES.EVENT_NOT_OPEN;
+    result.message = 'Tổ chức đã bị khóa hoặc chưa được kích hoạt.';
+  }
 
   if (result.outcome !== OUTCOMES.SUCCESS) {
     await writeLog({
@@ -145,15 +153,18 @@ async function processOneRecord(record, { scannedBy } = {}) {
 
   // Bước ghi transaction nguyên tử
   const allowMultipleCheckIn = Boolean(event?.settings?.allowMultipleCheckIn);
-  const updateFilter = { _id: attendee._id };
+  const updateFilter = { _id: attendee._id, status: { $ne: 'cancelled' }, qrVersion: attendee.qrVersion, version: attendee.version };
   if (!allowMultipleCheckIn) {
     updateFilter['checkIn.isCheckedIn'] = { $ne: true };
   }
 
   let updatedAttendee = null;
   let duplicateOccurred = false;
+  let committedLog = null;
 
+  try {
   await withTransaction(async (session) => {
+      if (!await organizationIsActive(event.organizationId, session)) throw Object.assign(new Error('Tổ chức đã bị khóa trong lúc điểm danh.'), { status: 409, code: 'EVENT_NOT_OPEN' });
     const opts = session ? { session, returnDocument: 'after' } : { returnDocument: 'after' };
 
     const updated = await Attendee.findOneAndUpdate(
@@ -177,14 +188,15 @@ async function processOneRecord(record, { scannedBy } = {}) {
 
       let statsIncremented = false;
       try {
-        await Event.findByIdAndUpdate(
-          event._id,
-          { $inc: { 'stats.totalCheckedIn': 1 } },
+        const currentEvent = await Event.findOneAndUpdate(
+          { _id: event._id, ...checkInEventFilter(event) },
+          { $inc: { 'stats.totalCheckedIn': attendee.checkIn?.isCheckedIn ? 0 : 1 } },
           session ? { session } : {}
         );
-        statsIncremented = true;
+        if (!currentEvent) throw Object.assign(new Error('Sự kiện không còn mở điểm danh.'), { status: 409, code: 'EVENT_NOT_OPEN' });
+        statsIncremented = !attendee.checkIn?.isCheckedIn;
 
-        await writeLog({
+        committedLog = await writeLog({
           eventId: result.eventId,
           attendeeId: result.attendeeId,
           clientScanId: record.clientScanId,
@@ -201,7 +213,7 @@ async function processOneRecord(record, { scannedBy } = {}) {
           if (statsIncremented) {
             await Event.findByIdAndUpdate(event._id, { $inc: { 'stats.totalCheckedIn': -1 } }).catch(() => {});
           }
-          await Attendee.findByIdAndUpdate(attendee._id, {
+          await Attendee.findOneAndUpdate({ _id: attendee._id, version: updated.version, status: 'checked_in' }, {
             $set: {
               status: attendee.status,
               checkIn: attendee.checkIn
@@ -214,6 +226,13 @@ async function processOneRecord(record, { scannedBy } = {}) {
 
       updatedAttendee = updated;
     });
+  } catch (error) {
+    if (error.code !== 'EVENT_NOT_OPEN') throw error;
+    await writeLog({ eventId: record.eventId, attendeeId: attendee._id,
+      clientScanId: record.clientScanId, result: OUTCOMES.EVENT_NOT_OPEN, scannedBy,
+      errorMessage: error.message });
+    return { status: 'rejected', outcome: OUTCOMES.EVENT_NOT_OPEN, terminal: true, message: error.message };
+  }
 
   if (duplicateOccurred || !updatedAttendee) {
     await writeLog({
@@ -235,14 +254,7 @@ async function processOneRecord(record, { scannedBy } = {}) {
     };
   }
 
-  emitCheckInUpdate(String(event._id), {
-    attendeeId: updatedAttendee._id,
-    fullName: updatedAttendee.fullName,
-    status: updatedAttendee.status,
-    checkIn: updatedAttendee.checkIn,
-    gate: record.gate,
-    source: 'offline_sync'
-  });
+  void emitCheckInActivity(committedLog, updatedAttendee, attendee.checkIn?.isCheckedIn ? 0 : 1);
 
   return {
     status: 'processed',
@@ -283,21 +295,37 @@ async function processPendingRecords(eventId, { scannedBy, recordIds } = {}) {
     results: []
   };
 
-  for (const record of pending) {
+  for (let record of pending) {
     let outcome;
 
     // Nếu record đã ở trạng thái terminal từ trước (processed hoặc rejected do retry response)
-    if (record.status === 'processed' || record.status === 'rejected') {
+    if (['processed', 'rejected', 'dead_letter'].includes(record.status)) {
       outcome = {
         status: record.status,
         outcome: record.outcome || 'already_processed',
-        terminal: true,
+        terminal: record.status !== 'dead_letter',
         message: record.resultMessage || 'Đã hoàn tất trước đó.'
       };
     } else {
-      record.attemptCount = (record.attemptCount || 0) + 1;
-      record.status = 'processing';
-      await record.save();
+      const leaseId = randomUUID();
+      const claimed = await SyncQueue.findOneAndUpdate({
+        _id: record._id,
+        $or: [
+          { status: 'pending' },
+          { status: 'retryable', nextRetryAt: { $lte: new Date() } },
+          { status: 'retryable', nextRetryAt: null },
+          { status: 'processing', leaseUntil: { $lte: new Date() } }
+        ]
+      }, { $set: { status: 'processing', leaseId, leaseUntil: new Date(Date.now() + 120000) },
+        $inc: { attemptCount: 1 } }, { returnDocument: 'after' });
+      if (!claimed) {
+        summary.retryable += 1;
+        summary.results.push({ syncQueueId: record._id, clientScanId: record.clientScanId || '',
+          status: 'retryable', outcome: 'processing_or_backoff', terminal: false, retryable: true,
+          message: 'Lượt quét đang được xử lý hoặc đang chờ thử lại.' });
+        continue;
+      }
+      record = claimed;
 
       try {
         outcome = await processOneRecord(record, { scannedBy });
@@ -325,11 +353,17 @@ async function processPendingRecords(eventId, { scannedBy, recordIds } = {}) {
           outcome: 'infrastructure_error',
           terminal: false,
           retryable: !isDeadLetter,
-          message: `Lỗi hệ thống: ${err.message}. ${isDeadLetter ? 'Đã đưa vào dead-letter queue.' : 'Sẽ tự động retry.'}`
+          message: isDeadLetter ? 'Không thể xử lý sau nhiều lần thử. Cần nhà tổ chức kiểm tra hàng đợi.' : 'Lỗi hệ thống. Lượt quét được giữ lại để thử lại.'
         };
       }
 
-      await record.save();
+      const changes = record.toObject();
+      delete changes._id;
+      delete changes.__v;
+      delete changes.leaseId;
+      delete changes.leaseUntil;
+      await SyncQueue.updateOne({ _id: record._id, leaseId },
+        { $set: changes, $unset: { leaseId: 1, leaseUntil: 1 } });
     }
 
     if (outcome.status === 'processed') {

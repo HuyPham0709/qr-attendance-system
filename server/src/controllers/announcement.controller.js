@@ -8,6 +8,7 @@
 const mongoose = require('mongoose');
 const Announcement = require('../models/Announcement.model');
 const Event = require('../models/Event.model');
+const { publicEventFilter } = require('../services/eventPolicy.service');
 const { ok, fail } = require('../utils/apiResponse');
 
 /**
@@ -60,14 +61,16 @@ async function listAnnouncements(req, res, next) {
   try {
     const { eventId } = req.query;
     const page = Math.max(1, parseInt(req.query.page) || 1);
-    const limit = Math.min(100, parseInt(req.query.limit) || 20);
+    const limit = Math.max(1, Math.min(100, parseInt(req.query.limit) || 20));
     const skip = (page - 1) * limit;
 
-    const filter = {};
+    const visibleEventIds = await Event.find(await publicEventFilter({ includeEnded: true })).distinct('_id');
+    const filter = { eventId: { $in: visibleEventIds } };
     if (eventId) {
       if (!mongoose.Types.ObjectId.isValid(eventId)) {
         return fail(res, 400, 'eventId không hợp lệ', 'INVALID_ID');
       }
+      if (!visibleEventIds.some(id => String(id) === eventId)) return fail(res, 404, 'Không tìm thấy thông báo của sự kiện này', 'EVENT_NOT_FOUND');
       filter.eventId = eventId;
     }
 
@@ -102,6 +105,9 @@ async function getAnnouncementById(req, res, next) {
     if (!announcement) {
       return fail(res, 404, 'Không tìm thấy thông báo', 'ANNOUNCEMENT_NOT_FOUND');
     }
+
+    const event = await Event.findOne({ _id: announcement.eventId, ...await publicEventFilter({ includeEnded: true }) });
+    if (!event) return fail(res, 404, 'Không tìm thấy thông báo', 'ANNOUNCEMENT_NOT_FOUND');
 
     return ok(res, announcement);
   } catch (err) {

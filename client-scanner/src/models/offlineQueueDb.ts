@@ -19,6 +19,7 @@ const RECORD_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 ngày
 export interface QueuedOfflineScan {
   id: string; // clientScanId
   token: string;
+  geo?: { lat: number; lng: number };
   gate: string;
   eventId: string;
   ownerUserId: string;

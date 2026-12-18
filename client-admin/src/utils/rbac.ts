@@ -48,6 +48,7 @@ export const NAV_ENTRIES: NavEntry[] = [
   // Mục 1.1: "Quản lý tài khoản Organizer (duyệt/khóa tổ chức)" — chỉ
   // Super Admin vận hành nền tảng mới có quyền này.
   { id: 'organizations', label: 'Organizations', roles: ['super_admin'] },
+  { id: 'accounts', label: 'Tài khoản', roles: ['super_admin'] },
 ]
 
 export function navForRole(role: AdminRole): NavEntry[] {

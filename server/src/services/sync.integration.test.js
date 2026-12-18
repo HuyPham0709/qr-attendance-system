@@ -10,6 +10,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const mongoose = require('mongoose');
+const { testOrganization, cleanupTestOrganizations } = require('../testHelpers/organizations');
 
 const Attendee = require('../models/Attendee.model');
 const Event = require('../models/Event.model');
@@ -23,7 +24,7 @@ const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/qr-att
 
 test.before(async () => {
   if (mongoose.connection.readyState === 0) {
-    await mongoose.connect(MONGODB_URI);
+    await mongoose.connect(MONGODB_URI, { dbName: 'qr_attendance_test_sync' });
   }
 });
 
@@ -35,6 +36,7 @@ test.after(async () => {
   await SyncQueue.deleteMany({ eventId: { $in: eventIds } });
   await CheckInLog.deleteMany({ eventId: { $in: eventIds } });
   await Event.deleteMany({ _id: { $in: eventIds } });
+  await cleanupTestOrganizations();
   await mongoose.disconnect();
 });
 
@@ -60,12 +62,12 @@ async function createSyncTestEvent(overrides = {}) {
   const gateCodeA = 'GATE-A-' + uniqueSuffix;
   const gateCodeB = 'GATE-B-' + uniqueSuffix;
   const event = await Event.create({
-    organizationId: orgId,
+    organizationId: await testOrganization(orgId),
     name: 'Sync Test Event ' + uniqueSuffix,
     slug: 'sync-test-' + uniqueSuffix,
     startAt: new Date(Date.now() - 3600000),
     endAt: new Date(Date.now() + 3600000),
-    status: 'ongoing',
+    status: 'ongoing', reviewStatus: 'approved',
     gates: [{ name: 'Cổng A', code: gateCodeA }, { name: 'Cổng B', code: gateCodeB }],
     settings: {
       allowMultipleCheckIn: false,
@@ -206,6 +208,54 @@ test('Offline Sync: 3. Idempotent Retry — gửi lại batch không tăng stats
   // Stats KHÔNG tăng lên 2
   const eventEnd = await Event.findById(event._id);
   assert.equal(eventEnd.stats.totalCheckedIn, 1);
+});
+
+test('Offline Sync: foreign-event QR cannot change foreign attendee, stats or logs', async () => {
+  const { event, gateCodeA } = await createSyncTestEvent();
+  const { event: foreign } = await createSyncTestEvent();
+  const { attendee, token } = await createSyncTestAttendee(foreign);
+  const scanId = 'foreign-' + Date.now();
+  const res = makeMockRes();
+  await syncBatch({ body: { eventId: String(event._id), gate: gateCodeA,
+    records: [{ clientScanId: scanId, token, clientTimestamp: new Date() }] },
+    user: { id: new mongoose.Types.ObjectId(), role: 'super_admin' } }, res, err => { throw err; });
+  assert.equal(res.body.data.rejected, 1);
+  assert.equal((await Attendee.findById(attendee._id)).status, 'registered');
+  assert.equal((await Event.findById(foreign._id)).stats.totalCheckedIn, 0);
+  assert.equal(await CheckInLog.countDocuments({ eventId: foreign._id }), 0);
+  assert.equal((await CheckInLog.findOne({ clientScanId: scanId })).attendeeId, undefined);
+});
+
+test('Offline Sync: invalid gate and timestamps are rejected before queue writes', async () => {
+  const { event } = await createSyncTestEvent();
+  const { token } = await createSyncTestAttendee(event);
+  const user = { id: new mongoose.Types.ObjectId(), role: 'super_admin' };
+  for (const extra of [ { gate: 'FOREIGN_GATE' },
+    { timestamp: new Date(Date.now() - 8 * 86400000) },
+    { timestamp: new Date(Date.now() + 6 * 60000) } ]) {
+    const res = makeMockRes();
+    await syncBatch({ user, body: { eventId: String(event._id), gate: extra.gate,
+      records: [{ token, clientTimestamp: extra.timestamp || new Date() }] } }, res, err => { throw err; });
+    assert.equal(res.statusCode, 400);
+  }
+  assert.equal(await SyncQueue.countDocuments({ eventId: event._id }), 0);
+});
+
+test('Offline Sync: parallel retries claim one queue record and repeat visits count one attendee', async () => {
+  const { event, gateCodeA } = await createSyncTestEvent({ settings: { allowMultipleCheckIn: true, requireGeoFence: false } });
+  const { token } = await createSyncTestAttendee(event);
+  const req = { user: { id: new mongoose.Types.ObjectId(), role: 'super_admin' },
+    body: { eventId: String(event._id), gate: gateCodeA,
+      records: [{ clientScanId: 'concurrent-' + Date.now(), token, clientTimestamp: new Date() }] } };
+  await Promise.all([1, 2].map(async () => {
+    await syncBatch(req, makeMockRes(), err => { throw err; });
+  }));
+  await syncBatch(req, makeMockRes(), err => { throw err; });
+  assert.equal(await CheckInLog.countDocuments({ eventId: event._id, result: 'success' }), 1);
+  req.body.records[0].clientScanId += '-second-visit';
+  await syncBatch(req, makeMockRes(), err => { throw err; });
+  assert.equal(await CheckInLog.countDocuments({ eventId: event._id, result: 'success' }), 2);
+  assert.equal((await Event.findById(event._id)).stats.totalCheckedIn, 1);
 });
 
 test('Offline Sync: 4. Validator từ chối batch vượt quá giới hạn cấu hình', () => {

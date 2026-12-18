@@ -14,8 +14,9 @@ const Event = require('../models/Event.model');
 const CheckInLog = require('../models/CheckInLog.model');
 const { ok, fail } = require('../utils/apiResponse');
 const { ensureEventAccess } = require('../middlewares/auth.middleware');
-const { getIO } = require('../config/socket');
+const { emitCheckInActivity } = require('../services/checkinActivity.service');
 const { withTransaction } = require('../utils/mongoTransaction');
+const { organizationIsActive, checkInPolicyError, checkInEventFilter } = require('../services/eventPolicy.service');
 const {
   OUTCOMES,
   MESSAGES,
@@ -23,24 +24,14 @@ const {
   evaluateCheckIn
 } = require('../services/checkin.service');
 
-/**
- * Emit real-time cho dashboard Organizer.
- */
-function emitCheckInUpdate(eventId, payload) {
-  try {
-    getIO().to(`event:${eventId}`).emit('checkin:new', payload);
-  } catch (err) {
-    console.error('[socket] Lỗi emit checkin:new:', err);
-  }
-}
-
 const OUTCOME_HTTP_STATUS = {
   [OUTCOMES.SUCCESS]: 200,
   [OUTCOMES.DUPLICATE]: 409,
   [OUTCOMES.INVALID_QR]: 400,
   [OUTCOMES.EXPIRED_QR]: 400,
   [OUTCOMES.WRONG_GEO]: 403,
-  [OUTCOMES.REVOKED]: 403
+  [OUTCOMES.REVOKED]: 403,
+  [OUTCOMES.EVENT_NOT_OPEN]: 409
 };
 
 /**
@@ -67,6 +58,7 @@ async function writeLog({
     result,
     method,
     scannedBy: req?.user?.id,
+    manualReason: method === 'manual' ? req?.body?.reason : undefined,
     gate,
     deviceId,
     clientTimestamp,
@@ -76,6 +68,7 @@ async function writeLog({
 
   const saveOpts = session ? { session } : {};
   await logDoc.save(saveOpts);
+  if (!session && result !== OUTCOMES.SUCCESS) void emitCheckInActivity(logDoc);
   return logDoc;
 }
 
@@ -83,11 +76,22 @@ async function writeLog({
  * Kiểm tra xem clientScanId đã được ghi nhận trước đó hay chưa (Idempotency).
  * @returns {Promise<boolean>} Trả về true nếu đã phản hồi kết quả cũ cho client.
  */
-async function handleIdempotency(clientScanId, res) {
+async function handleIdempotency(clientScanId, user, res) {
   if (!clientScanId) return false;
 
   const existingLog = await CheckInLog.findOne({ clientScanId });
   if (!existingLog) return false;
+
+  // The key is supplied by the client. A user from another event must not
+  // retrieve the attendee's identity or the previous scan result with it.
+  if (existingLog.eventId && !(await ensureEventAccess(user, existingLog.eventId))) {
+    fail(res, 403, 'Bạn không được gán vào sự kiện này', 'EVENT_NOT_ASSIGNED');
+    return true;
+  }
+  if (!existingLog.eventId && String(existingLog.scannedBy || '') !== String(user?.id || '')) {
+    fail(res, 403, 'Không có quyền xem yêu cầu quét này', 'FORBIDDEN');
+    return true;
+  }
 
   if (existingLog.result === OUTCOMES.SUCCESS && existingLog.attendeeId) {
     const existingAttendee = await Attendee.findById(existingLog.attendeeId);
@@ -122,10 +126,10 @@ async function handleIdempotency(clientScanId, res) {
  */
 async function scanCheckIn(req, res, next) {
   try {
-    const { clientScanId, token, gate, deviceId, geo, clientTimestamp } = req.body;
+    const { clientScanId, token, eventId: selectedEventId, gate, deviceId, geo, clientTimestamp } = req.body;
 
     // 1. Kiểm tra Idempotency
-    if (await handleIdempotency(clientScanId, res)) {
+    if (await handleIdempotency(clientScanId, req.user, res)) {
       return;
     }
 
@@ -149,6 +153,10 @@ async function scanCheckIn(req, res, next) {
     const attendee = await Attendee.findById(routing.attendeeId).select('+qrSecret');
     const event = attendee ? await Event.findById(attendee.eventId) : null;
 
+    if (attendee && selectedEventId && String(attendee.eventId) !== selectedEventId) {
+      return fail(res, 409, 'Vé thuộc sự kiện khác. Hãy chọn đúng sự kiện trước khi quét.', 'WRONG_EVENT');
+    }
+
     if (attendee && !(await ensureEventAccess(req.user, attendee.eventId))) {
       return fail(
         res,
@@ -158,7 +166,15 @@ async function scanCheckIn(req, res, next) {
       );
     }
 
+    if (event?.gates?.length && !event.gates.some(item => item.code === gate)) {
+      return fail(res, 400, 'Cổng không thuộc sự kiện này', 'INVALID_GATE');
+    }
+
     const result = evaluateCheckIn({ token, attendee, event, geo, now: Date.now() });
+    if (result.outcome === OUTCOMES.SUCCESS && !await organizationIsActive(event.organizationId)) {
+      result.outcome = OUTCOMES.EVENT_NOT_OPEN;
+      result.message = 'Tổ chức đã bị khóa hoặc chưa được kích hoạt.';
+    }
 
     if (result.outcome !== OUTCOMES.SUCCESS) {
       await writeLog({
@@ -178,15 +194,17 @@ async function scanCheckIn(req, res, next) {
 
     // --- Bước commit transaction nguyên tử ---
     const allowMultipleCheckIn = Boolean(event?.settings?.allowMultipleCheckIn);
-    const updateFilter = { _id: attendee._id };
+    const updateFilter = { _id: attendee._id, status: { $ne: 'cancelled' }, qrVersion: attendee.qrVersion, version: attendee.version };
     if (!allowMultipleCheckIn) {
       updateFilter['checkIn.isCheckedIn'] = { $ne: true };
     }
 
     let updatedAttendee = null;
     let duplicateOccurred = false;
+    let committedLog = null;
 
     await withTransaction(async (session) => {
+      if (!await organizationIsActive(event.organizationId, session)) throw Object.assign(new Error('Tổ chức đã bị khóa trong lúc điểm danh.'), { status: 409, code: 'EVENT_NOT_OPEN' });
       const opts = session ? { session, returnDocument: 'after' } : { returnDocument: 'after' };
 
       const updated = await Attendee.findOneAndUpdate(
@@ -210,14 +228,15 @@ async function scanCheckIn(req, res, next) {
 
       let statsIncremented = false;
       try {
-        await Event.findByIdAndUpdate(
-          event._id,
-          { $inc: { 'stats.totalCheckedIn': 1 } },
+        const currentEvent = await Event.findOneAndUpdate(
+          { _id: event._id, ...checkInEventFilter(event) },
+          { $inc: { 'stats.totalCheckedIn': attendee.checkIn?.isCheckedIn ? 0 : 1 } },
           session ? { session } : {}
         );
-        statsIncremented = true;
+        if (!currentEvent) throw Object.assign(new Error('Sự kiện không còn mở điểm danh.'), { status: 409, code: 'EVENT_NOT_OPEN' });
+        statsIncremented = !attendee.checkIn?.isCheckedIn;
 
-        await writeLog({
+        committedLog = await writeLog({
           eventId: result.eventId,
           attendeeId: result.attendeeId,
           clientScanId,
@@ -235,7 +254,7 @@ async function scanCheckIn(req, res, next) {
           if (statsIncremented) {
             await Event.findByIdAndUpdate(event._id, { $inc: { 'stats.totalCheckedIn': -1 } }).catch(() => {});
           }
-          await Attendee.findByIdAndUpdate(attendee._id, {
+          await Attendee.findOneAndUpdate({ _id: attendee._id, version: updated.version, status: 'checked_in' }, {
             $set: {
               status: attendee.status,
               checkIn: attendee.checkIn
@@ -267,13 +286,7 @@ async function scanCheckIn(req, res, next) {
     }
 
     // Emit real-time cho dashboard Organizer
-    emitCheckInUpdate(result.eventId, {
-      attendeeId: updatedAttendee._id,
-      fullName: updatedAttendee.fullName,
-      status: updatedAttendee.status,
-      checkIn: updatedAttendee.checkIn,
-      gate
-    });
+    void emitCheckInActivity(committedLog, updatedAttendee, attendee.checkIn?.isCheckedIn ? 0 : 1);
 
     return ok(res, {
       attendeeId: updatedAttendee._id,
@@ -296,7 +309,7 @@ async function manualCheckIn(req, res, next) {
     const { clientScanId, attendeeId, gate, reason, deviceId, clientTimestamp } = req.body;
 
     // 1. Kiểm tra Idempotency
-    if (await handleIdempotency(clientScanId, res)) {
+    if (await handleIdempotency(clientScanId, req.user, res)) {
       return;
     }
 
@@ -319,6 +332,10 @@ async function manualCheckIn(req, res, next) {
       );
     }
 
+    if (event.gates?.length && !event.gates.some(item => item.code === gate)) {
+      return fail(res, 400, 'Cổng không thuộc sự kiện này', 'INVALID_GATE');
+    }
+
     if (attendee.status === 'cancelled' || event.status === 'cancelled') {
       await writeLog({
         eventId: event._id,
@@ -336,15 +353,22 @@ async function manualCheckIn(req, res, next) {
     }
 
     const allowMultipleCheckIn = Boolean(event.settings?.allowMultipleCheckIn);
-    const updateFilter = { _id: attendee._id };
+    const policyError = checkInPolicyError(event) || (!await organizationIsActive(event.organizationId) ? 'Tổ chức đã bị khóa.' : null);
+    if (policyError) {
+      await writeLog({ eventId: event._id, attendeeId: attendee._id, clientScanId, result: OUTCOMES.EVENT_NOT_OPEN, method: 'manual', req, gate, deviceId, clientTimestamp, errorMessage: policyError });
+      return fail(res, 409, policyError, 'EVENT_NOT_OPEN');
+    }
+    const updateFilter = { _id: attendee._id, status: { $ne: 'cancelled' }, version: attendee.version };
     if (!allowMultipleCheckIn) {
       updateFilter['checkIn.isCheckedIn'] = { $ne: true };
     }
 
     let updatedAttendee = null;
     let duplicateOccurred = false;
+    let committedLog = null;
 
     await withTransaction(async (session) => {
+      if (!await organizationIsActive(event.organizationId, session)) throw Object.assign(new Error('Tổ chức đã bị khóa trong lúc điểm danh.'), { status: 409, code: 'EVENT_NOT_OPEN' });
       const opts = session ? { session, returnDocument: 'after' } : { returnDocument: 'after' };
 
       const updated = await Attendee.findOneAndUpdate(
@@ -372,14 +396,15 @@ async function manualCheckIn(req, res, next) {
 
       let statsIncremented = false;
       try {
-        await Event.findByIdAndUpdate(
-          event._id,
-          { $inc: { 'stats.totalCheckedIn': 1 } },
+        const currentEvent = await Event.findOneAndUpdate(
+          { _id: event._id, ...checkInEventFilter(event) },
+          { $inc: { 'stats.totalCheckedIn': attendee.checkIn?.isCheckedIn ? 0 : 1 } },
           session ? { session } : {}
         );
-        statsIncremented = true;
+        if (!currentEvent) throw Object.assign(new Error('Sự kiện không còn mở điểm danh.'), { status: 409, code: 'EVENT_NOT_OPEN' });
+        statsIncremented = !attendee.checkIn?.isCheckedIn;
 
-        await writeLog({
+        committedLog = await writeLog({
           eventId: event._id,
           attendeeId: attendee._id,
           clientScanId,
@@ -396,7 +421,7 @@ async function manualCheckIn(req, res, next) {
           if (statsIncremented) {
             await Event.findByIdAndUpdate(event._id, { $inc: { 'stats.totalCheckedIn': -1 } }).catch(() => {});
           }
-          await Attendee.findByIdAndUpdate(attendee._id, {
+          await Attendee.findOneAndUpdate({ _id: attendee._id, version: updated.version, status: 'checked_in' }, {
             $set: {
               status: attendee.status,
               checkIn: attendee.checkIn
@@ -426,13 +451,7 @@ async function manualCheckIn(req, res, next) {
       return fail(res, 409, MESSAGES[OUTCOMES.DUPLICATE], 'DUPLICATE_CHECKIN');
     }
 
-    emitCheckInUpdate(String(event._id), {
-      attendeeId: updatedAttendee._id,
-      fullName: updatedAttendee.fullName,
-      status: updatedAttendee.status,
-      checkIn: updatedAttendee.checkIn,
-      gate
-    });
+    void emitCheckInActivity(committedLog, updatedAttendee, attendee.checkIn?.isCheckedIn ? 0 : 1);
 
     return ok(res, {
       attendeeId: updatedAttendee._id,

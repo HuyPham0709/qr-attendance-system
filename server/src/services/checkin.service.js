@@ -9,6 +9,7 @@
 // không tự ghi DB — để giữ được lợi ích unit-test không cần Mongo.
 
 const { verifyQRToken, decodeRoutingInfo } = require('./qrEngine.service');
+const { checkInPolicyError } = require('./eventPolicy.service');
 
 /** Các outcome khớp đúng enum `result` trong CheckInLog.model.js */
 const OUTCOMES = Object.freeze({
@@ -17,7 +18,8 @@ const OUTCOMES = Object.freeze({
   INVALID_QR: 'invalid_qr',
   EXPIRED_QR: 'expired_qr',
   WRONG_GEO: 'wrong_geo',
-  REVOKED: 'revoked'
+  REVOKED: 'revoked',
+  EVENT_NOT_OPEN: 'event_not_open'
 });
 
 const MESSAGES = {
@@ -26,7 +28,8 @@ const MESSAGES = {
   [OUTCOMES.INVALID_QR]: 'Mã QR không hợp lệ hoặc bị giả mạo.',
   [OUTCOMES.EXPIRED_QR]: 'Mã QR đã hết hạn.',
   [OUTCOMES.WRONG_GEO]: 'Vị trí quét không nằm trong phạm vi cho phép của sự kiện.',
-  [OUTCOMES.REVOKED]: 'Mã QR này đã bị thu hồi. Vui lòng lấy QR mới.'
+  [OUTCOMES.REVOKED]: 'Mã QR này đã bị thu hồi. Vui lòng lấy QR mới.',
+  [OUTCOMES.EVENT_NOT_OPEN]: 'Sự kiện chưa mở điểm danh hoặc đã đóng.'
 };
 
 /**
@@ -117,6 +120,9 @@ function evaluateCheckIn({ token, attendee, event, geo, now = Date.now() }) {
   if (event?.status === 'cancelled') {
     return { outcome: OUTCOMES.REVOKED, reason: 'event_cancelled', message: 'Sự kiện đã bị hủy.', attendeeId, eventId, patch: null };
   }
+
+  const policyError = checkInPolicyError(event, now);
+  if (policyError) return { outcome: OUTCOMES.EVENT_NOT_OPEN, reason: 'event_not_open', message: policyError, attendeeId, eventId, patch: null };
 
   if (verifyResult.eventId !== eventId) {
     return {

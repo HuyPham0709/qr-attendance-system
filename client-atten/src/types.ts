@@ -149,5 +149,4 @@ export interface LookupAttendeeResult extends ApiAttendeePublic {
 
 export interface ResendQrResponse {
   emailSent: boolean;
-  qrDataUrl: string;
 }

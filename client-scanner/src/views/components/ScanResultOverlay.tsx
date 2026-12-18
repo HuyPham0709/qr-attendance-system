@@ -17,15 +17,16 @@ interface Props {
   scanState: ScanState;
   response: ScanResponse | null;
   onReset: () => void;
+  onSwitchEvent: () => void;
 }
 
-export default function ScanResultOverlay({ scanState, response, onReset }: Props) {
+export default function ScanResultOverlay({ scanState, response, onReset, onSwitchEvent }: Props) {
   if (scanState === "idle" || scanState === "scanning") return null;
 
   const isSuccess = scanState === "success";
   const isOffline = scanState === "offline_pending";
   const isDuplicate = scanState === "duplicate";
-  const isInvalid = scanState === "invalid" || scanState === "expired" || scanState === "wrong_geo" || scanState === "revoked";
+  const isInvalid = scanState === "invalid" || scanState === "expired" || scanState === "wrong_geo" || scanState === "wrong_event" || scanState === "not_assigned" || scanState === "revoked" || scanState === "event_not_open";
   const isSystemError = scanState === "system_error";
 
   return (
@@ -87,10 +88,10 @@ export default function ScanResultOverlay({ scanState, response, onReset }: Prop
               ⚡ ĐÃ LƯU OFFLINE VÀO THIẾT BỊ
             </span>
             <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-white pt-2">
-              CHO KHÁCH VÀO CỬA
+              CHỜ XÁC NHẬN VÉ
             </h2>
             <p className="text-xs text-[#E2DDD0] leading-relaxed max-w-xs mx-auto">
-              Thiết bị tạm thời mất kết nối mạng. Lượt quét đã được bảo lưu an toàn trong IndexedDB của máy và sẽ tự động gửi lên server khi có mạng.
+              Lượt quét đã lưu trên thiết bị và sẽ gửi khi có mạng. Chưa xác minh được vé; hãy chờ kết quả từ hệ thống trước khi cho khách vào.
             </p>
           </div>
 
@@ -167,7 +168,7 @@ export default function ScanResultOverlay({ scanState, response, onReset }: Prop
 
           <div className="space-y-1">
             <span className="text-[11px] font-mono font-bold uppercase tracking-widest text-[#8E9893] px-3 py-1 bg-white/10 rounded-full inline-block">
-              TỪ CHỐI BẢO MẬT
+               {scanState === "wrong_event" || scanState === "not_assigned" ? "SAI CA TRỰC" : "TỪ CHỐI BẢO MẬT"}
             </span>
             <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-white pt-2">
               {scanState === "revoked"
@@ -176,6 +177,12 @@ export default function ScanResultOverlay({ scanState, response, onReset }: Prop
                 ? "MÃ QR ĐÃ HẾT HẠN"
                 : scanState === "wrong_geo"
                 ? "SAI VỊ TRÍ CỔNG"
+                : scanState === "wrong_event"
+                ? "VÉ KHÁC SỰ KIỆN"
+                : scanState === "not_assigned"
+                ? "CHƯA ĐƯỢC PHÂN CÔNG"
+                : scanState === "event_not_open"
+                ? "CHƯA MỞ HOẶC ĐÃ ĐÓNG CỔNG"
                 : "MÃ VÉ KHÔNG HỢP LỆ"}
             </h2>
             <p className="text-xs text-[#8E9893] leading-relaxed max-w-xs mx-auto">
@@ -184,10 +191,10 @@ export default function ScanResultOverlay({ scanState, response, onReset }: Prop
           </div>
 
           <button
-            onClick={onReset}
+            onClick={scanState === "wrong_event" || scanState === "not_assigned" ? onSwitchEvent : onReset}
             className="w-full bg-white/20 hover:bg-white/30 text-white text-base font-bold uppercase font-mono py-4 rounded-xl transition-all cursor-pointer active:scale-[0.98] min-h-[52px]"
           >
-            Quét Lại
+            {scanState === "wrong_event" || scanState === "not_assigned" ? "Chọn lại sự kiện" : "Quét Lại"}
           </button>
         </div>
       )}

@@ -14,8 +14,9 @@ const { ACCESS_COOKIE } = require('../utils/cookie.util');
 const { fail } = require('../utils/apiResponse');
 const User = require('../models/User.model');
 const Event = require('../models/Event.model');
+const { organizationAllowsUser } = require('../services/organizationAccess.service');
 
-function authenticate(req, res, next) {
+async function authenticate(req, res, next) {
   const token = req.cookies?.[ACCESS_COOKIE];
 
   if (!token) {
@@ -24,13 +25,14 @@ function authenticate(req, res, next) {
 
   try {
     const payload = verifyAccessToken(token);
-    req.user = {
-      id: payload.sub,
-      role: payload.role,
-      organizationId: payload.organizationId || null
-    };
+    if (payload.purpose || !payload.sub) return fail(res, 401, 'Sai loại phiên đăng nhập', 'INVALID_ACCESS_TOKEN');
+    const user = await User.findById(payload.sub).select('role organizationId isActive').lean();
+    if (!user || user.isActive === false) return fail(res, 401, 'Tài khoản đã bị vô hiệu hóa', 'ACCOUNT_DISABLED');
+    if (!(await organizationAllowsUser(user))) return fail(res, 403, 'Tổ chức chưa được duyệt hoặc đã bị khóa', 'ORGANIZATION_DISABLED');
+    req.user = { id: String(user._id), role: user.role, organizationId: user.organizationId || null };
     return next();
-  } catch {
+  } catch (error) {
+    if (error.name !== 'JsonWebTokenError' && error.name !== 'TokenExpiredError' && error.name !== 'NotBeforeError') return next(error);
     // Hết hạn hoặc chữ ký sai đều trả chung 1 lỗi — client thấy 401 thì
     // tự gọi /api/auth/refresh, không cần phân biệt lý do cụ thể.
     return fail(res, 401, 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn', 'INVALID_ACCESS_TOKEN');
@@ -56,18 +58,17 @@ function authenticate(req, res, next) {
  * Khác authenticate(): không có cookie/token sai -> vẫn next() bình
  * thường (coi như khách vãng lai), KHÔNG trả 401.
  */
-function optionalAuthenticate(req, res, next) {
+async function optionalAuthenticate(req, res, next) {
   const token = req.cookies?.[ACCESS_COOKIE];
   if (!token) return next();
 
   try {
     const payload = verifyAccessToken(token);
-    req.user = {
-      id: payload.sub,
-      role: payload.role,
-      organizationId: payload.organizationId || null
-    };
-  } catch {
+    if (payload.purpose || !payload.sub) return next();
+    const user = await User.findById(payload.sub).select('role organizationId isActive').lean();
+    if (user && await organizationAllowsUser(user)) req.user = { id: String(user._id), role: user.role, organizationId: user.organizationId || null };
+  } catch (error) {
+    if (error.name !== 'JsonWebTokenError' && error.name !== 'TokenExpiredError' && error.name !== 'NotBeforeError') return next(error);
     // Token hết hạn/sai chữ ký ở 1 route public -> bỏ qua, coi như khách
     // vãng lai thay vì chặn hẳn (route này còn phục vụ cả người không
     // đăng nhập).
@@ -135,8 +136,9 @@ async function ensureEventAccess(user, eventId) {
   }
 
   if (user.role === 'scanner_staff') {
-    const dbUser = await User.findById(user.id).select('assignedEvents').lean();
-    if (!dbUser) return false;
+    const dbUser = await User.findById(user.id).select('assignedEvents organizationId isActive').lean();
+    const event = await Event.findById(eventId).select('organizationId').lean();
+    if (!dbUser || dbUser.isActive === false || !event || String(event.organizationId) !== String(dbUser.organizationId)) return false;
     return dbUser.assignedEvents.some((assignedId) => String(assignedId) === String(eventId));
   }
 

@@ -20,7 +20,7 @@
     "react-dom": "^19.0.0",
     "recharts": "^3.10.1",
     "socket.io-client": "^4.8.3",
-    "xlsx": "^0.18.5"
+    "xlsx": "file:../vendor/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.0.0",

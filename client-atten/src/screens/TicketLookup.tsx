@@ -77,27 +77,26 @@ function SuggestedEvents({ onSelectEvent }: { onSelectEvent?: (eventId: string) 
 
 export default function TicketLookup({ eventId, onSelectEvent, onBack }: Props) {
   const [email, setEmail] = useState("");
+  const [ticketCode, setTicketCode] = useState("");
   const [loading, setLoading] = useState(false);
   const [results, setResults] = useState<LookupAttendeeResult[]>([]);
   const [searched, setSearched] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [sendingId, setSendingId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [expandedId, setExpandedId] = useState<string | null>(null);
 
   const handleSearch = async () => {
     const trimmed = email.trim();
-    if (!trimmed) {
-      setSearchError("Vui lòng nhập địa chỉ email đã đăng ký.");
+    if (!trimmed || !ticketCode.trim()) {
+      setSearchError("Vui lòng nhập email và mã vé đã nhận khi đăng ký.");
       return;
     }
     setLoading(true);
     setSearchError(null);
     try {
-      const data = await lookupTickets(trimmed, eventId);
+      const data = await lookupTickets(trimmed, ticketCode.trim().toUpperCase(), eventId);
       setResults(data);
       setSearched(true);
-      if (data.length > 0) setExpandedId(data[0].id);
     } catch (e) {
       if (e instanceof ApiError) {
         setSearchError(e.message);
@@ -109,11 +108,11 @@ export default function TicketLookup({ eventId, onSelectEvent, onBack }: Props) 
     }
   };
 
-  const handleResend = async (id: string) => {
+  const handleResend = async (id: string, code: string) => {
     setSendingId(id);
     try {
-      await resendQrEmail(id);
-      alert("Đã gửi lại vé QR đến hòm thư của bạn.");
+      const result = await resendQrEmail(id, code);
+      alert(result.emailSent ? "Đã gửi lại vé QR đến hòm thư của bạn." : "Máy chủ chưa cấu hình email; vui lòng liên hệ ban tổ chức.");
     } catch (e) {
       alert("Không thể gửi lại email lúc này. Vui lòng thử lại sau.");
     } finally {
@@ -144,14 +143,14 @@ export default function TicketLookup({ eventId, onSelectEvent, onBack }: Props) 
               Tra Cứu Vé Điện Tử
             </h1>
             <p className="text-xs sm:text-sm text-[#8E9893] mt-2 leading-relaxed">
-              Quên mang theo email chứa mã vé? Nhập địa chỉ email đã đăng ký để tra cứu lại vé QR và thông tin sự kiện.
+              Nhập email và mã vé để kiểm tra trạng thái. Dùng “Gửi lại về Email” để nhận mã QR trong hòm thư của chủ vé.
             </p>
           </div>
 
           <div className="space-y-3 pt-2 text-xs text-[#8E9893] border-t border-[#20332D]">
             <div className="flex items-start gap-2.5">
               <span className="text-[#C7F36B] font-bold mt-0.5">✓</span>
-              <span>Chỉ hiển thị vé thuộc chính chủ địa chỉ email đăng ký.</span>
+              <span>QR được gửi đến email đã đăng ký, không hiển thị qua trang tra cứu công khai.</span>
             </div>
             <div className="flex items-start gap-2.5">
               <span className="text-[#C7F36B] font-bold mt-0.5">✓</span>
@@ -159,7 +158,7 @@ export default function TicketLookup({ eventId, onSelectEvent, onBack }: Props) 
             </div>
             <div className="flex items-start gap-2.5">
               <span className="text-[#C7F36B] font-bold mt-0.5">✓</span>
-              <span>Hỗ trợ gửi lại vé trực tiếp về hộp thư điện tử trong 30 giây.</span>
+              <span>Có thể gửi lại vé qua email khi máy chủ đã cấu hình dịch vụ thư.</span>
             </div>
           </div>
         </div>
@@ -190,9 +189,20 @@ export default function TicketLookup({ eventId, onSelectEvent, onBack }: Props) 
                 />
               </div>
 
+              <input
+                type="text"
+                aria-label="Mã vé"
+                value={ticketCode}
+                onChange={(e) => { setTicketCode(e.target.value.toUpperCase()); setSearched(false); setSearchError(null); }}
+                onKeyDown={(e) => e.key === "Enter" && handleSearch()}
+                placeholder="Mã vé (ví dụ K7X9Q2)"
+                maxLength={16}
+                className="w-full sm:w-44 px-3 py-2.5 text-sm font-mono rounded-lg border border-[#E2DDD0] bg-[#F4F1E8] text-[#14211D] focus-visible:outline-2 focus-visible:outline-[#FF5A36]"
+              />
+
               <button
                 onClick={handleSearch}
-                disabled={loading || !email.trim()}
+                disabled={loading || !email.trim() || !ticketCode.trim()}
                 className="px-6 py-2.5 rounded-lg bg-[#FF5A36] hover:bg-[#E84824] text-white text-xs font-mono font-bold uppercase tracking-wider transition-all disabled:opacity-50 cursor-pointer shadow-xs active:scale-[0.98]"
               >
                 {loading ? "Đang tìm..." : "TRA CỨU VÉ"}
@@ -211,7 +221,7 @@ export default function TicketLookup({ eventId, onSelectEvent, onBack }: Props) 
                 <div className="bg-[#FFFDF7] border border-[#E2DDD0] rounded-2xl p-8 text-center space-y-3">
                   <Ticket size={36} className="text-[#8E9893] mx-auto" />
                   <div className="text-base font-bold text-[#14211D]">
-                    Không tìm thấy vé nào với email này
+                    Không tìm thấy vé khớp email và mã vé này
                   </div>
                   <p className="text-xs text-[#8E9893] max-w-sm mx-auto">
                     Vui lòng kiểm tra lại địa chỉ email hoặc khám phá các sự kiện đang mở đăng ký dưới đây.
@@ -288,35 +298,19 @@ export default function TicketLookup({ eventId, onSelectEvent, onBack }: Props) 
                               {copiedId === r.id ? "Đã copy ✓" : "Copy mã"}
                             </button>
 
-                            <button
-                              onClick={() => setExpandedId(expandedId === r.id ? null : r.id)}
-                              className="px-2.5 py-1 text-xs font-mono rounded bg-[#14211D] text-[#FFFDF7] hover:bg-[#20332D] transition-colors cursor-pointer flex items-center gap-1"
-                            >
-                              <QrCode size={13} />
-                              {expandedId === r.id ? "Ẩn mã QR" : "Hiện mã QR"}
+                            <button onClick={() => handleResend(r.id, r.ticketCode || '')}
+                              disabled={sendingId === r.id || r.status === 'cancelled'}
+                              className="px-2.5 py-1 text-xs font-mono rounded bg-[#14211D] text-[#FFFDF7] hover:bg-[#20332D] transition-colors cursor-pointer disabled:opacity-50">
+                              {sendingId === r.id ? 'Đang gửi...' : 'Gửi QR qua email'}
                             </button>
                           </div>
                         </div>
-
-                        {/* QR Code Reveal */}
-                        {expandedId === r.id && r.qrDataUrl && (
-                          <div className="p-4 bg-white border border-[#E2DDD0] rounded-xl text-center">
-                            <img
-                              src={r.qrDataUrl}
-                              alt="QR Code"
-                              className="w-40 h-40 mx-auto object-contain"
-                            />
-                            <div className="text-[11px] font-mono text-[#8E9893] mt-2">
-                              Đưa mã này cho nhân viên tại cổng soát vé
-                            </div>
-                          </div>
-                        )}
 
                         {/* Resend Email CTA */}
                         <div className="pt-1 flex items-center justify-between text-xs text-[#8E9893] font-mono">
                           <span>Phiên bản QR: v1</span>
                           <button
-                            onClick={() => handleResend(r.id)}
+                            onClick={() => handleResend(r.id, r.ticketCode || '')}
                             disabled={sendingId === r.id}
                             className="text-[#FF5A36] hover:underline flex items-center gap-1 font-bold cursor-pointer"
                           >

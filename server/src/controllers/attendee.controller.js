@@ -1,16 +1,26 @@
 
 const mongoose = require('mongoose');
+const crypto = require('node:crypto');
 const QRCode = require('qrcode');
 const XLSX = require('xlsx');
 const Attendee = require('../models/Attendee.model');
 const Event = require('../models/Event.model');
 const TicketType = require('../models/TicketType.model');
 const CheckInLog = require('../models/CheckInLog.model');
-const { sendTicketQrEmail } = require('../services/email.service');
+const RegistrationChallenge = require('../models/RegistrationChallenge.model');
+const { sendTicketQrEmail, sendRegistrationCodeEmail } = require('../services/email.service');
 const { ok, fail } = require('../utils/apiResponse');
 const { ensureEventAccess } = require('../middlewares/auth.middleware');
+const { withTransaction, supportsMongoTransactions } = require('../utils/mongoTransaction');
+const { organizationIsActive, bookingEventFilter } = require('../services/eventPolicy.service');
 
 const REGISTRABLE_STATUSES = ['published', 'ongoing'];
+const CHALLENGE_TTL_MS = 10 * 60 * 1000;
+
+function hashChallengeCode(challengeId, code) {
+  return crypto.createHmac('sha256', process.env.JWT_ACCESS_SECRET)
+    .update(`${challengeId}:${code}`).digest('hex');
+}
 
 /** Trả về QR dưới dạng data URL từ token đã lưu sẵn trên attendee (không rotating). */
 async function toQrDataUrl(qrToken) {
@@ -21,6 +31,7 @@ async function toQrDataUrl(qrToken) {
 function toPublicAttendee(attendee) {
   return {
     id: attendee._id,
+    ticketCode: attendee.ticketCode || null,
     fullName: attendee.fullName,
     email: attendee.email,
     phone: attendee.phone || null,
@@ -46,21 +57,81 @@ function toPublicAttendee(attendee) {
 
 // ============================== PUBLIC ==============================
 
+async function requestRegistrationCode(req, res, next) {
+  try {
+    const { eventId, ticketTypeId, email } = req.body;
+    const event = await Event.findById(eventId);
+    if (!event || event.reviewStatus !== 'approved' || !REGISTRABLE_STATUSES.includes(event.status) || +new Date(event.endAt) <= Date.now() || !await organizationIsActive(event.organizationId)) {
+      return fail(res, 409, 'Sự kiện không mở đăng ký', 'EVENT_NOT_OPEN');
+    }
+    const ticket = await TicketType.findOne({ _id: ticketTypeId, eventId, isActive: { $ne: false }, price: 0 });
+    if (!ticket) return fail(res, 400, 'Vé miễn phí không hợp lệ', 'TICKET_TYPE_NOT_FOUND');
+    if (ticket.quantityLimit != null && ticket.quantitySold >= ticket.quantityLimit) {
+      return fail(res, 409, 'Vé đã hết chỗ', 'TICKET_SOLD_OUT');
+    }
+    if (await Attendee.exists({ eventId, email })) {
+      return fail(res, 409, 'Email này đã có vé trong sự kiện', 'ALREADY_REGISTERED');
+    }
+    const recent = await RegistrationChallenge.findOne({ eventId, email, createdAt: { $gt: new Date(Date.now() - 60000) } }).lean();
+    if (recent) return fail(res, 429, 'Vui lòng đợi 60 giây trước khi xin mã mới', 'CODE_COOLDOWN');
+
+    const code = crypto.randomInt(0, 1000000).toString().padStart(6, '0');
+    const cooldownKey = `${eventId}:${email.toLowerCase()}`;
+    const existing = await RegistrationChallenge.findOne({ cooldownKey });
+    const _id = existing?._id || new mongoose.Types.ObjectId();
+    const payload = { ...req.body, cooldownKey, codeHash: hashChallengeCode(_id, code),
+      expiresAt: new Date(Date.now() + CHALLENGE_TTL_MS), createdAt: new Date(), attempts: 0, usedAt: null };
+    const challenge = existing
+      ? await RegistrationChallenge.findOneAndUpdate({ _id, createdAt: { $lte: new Date(Date.now() - 60000) } },
+        { $set: payload }, { returnDocument: 'after', timestamps: false })
+      : await RegistrationChallenge.create({ _id, ...payload });
+    if (!challenge) return fail(res, 429, 'Vui lòng đợi 60 giây trước khi xin mã mới', 'CODE_COOLDOWN');
+    try {
+      await sendRegistrationCodeEmail({ eventName: event.name, email, code });
+    } catch (error) {
+      await RegistrationChallenge.deleteOne({ _id: challenge._id });
+      return fail(res, 503, 'Không gửi được mã xác minh. Vui lòng thử lại sau.', 'EMAIL_DELIVERY_FAILED');
+    }
+    return ok(res, { challengeId: challenge._id, expiresAt: challenge.expiresAt }, 202);
+  } catch (error) {
+    if (error.code === 11000) return fail(res, 429, 'Vui lòng đợi 60 giây trước khi xin mã mới', 'CODE_COOLDOWN');
+    next(error);
+  }
+}
+
 /**
  * POST /api/attendees/register
  * Đăng ký công khai (không cần tài khoản). Body đã qua validate middleware
  * (registerAttendeeSchema): eventId, ticketTypeId?, fullName, email, phone?.
  */
 async function registerAttendee(req, res, next) {
-  const { eventId, ticketTypeId, fullName, email, phone, customFields } = req.body;
-  let reservedTicketType = null; // dùng để rollback $inc nếu tạo Attendee thất bại phía sau
+  let challenge;
+  let eventId, ticketTypeId, fullName, email, phone, customFields;
+  let reservedTicketType = null;
+  let ticketType = null;
+  let attendee = null;
+  let registrationCommitted = false;
+  let statsUpdated = false;
+  let challengeConsumed = false;
+  const hasTransactions = supportsMongoTransactions();
 
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.body.challengeId)) return fail(res, 400, 'Mã yêu cầu không hợp lệ', 'INVALID_CHALLENGE');
+    challenge = await RegistrationChallenge.findById(req.body.challengeId).select('+codeHash');
+    if (!challenge || challenge.usedAt || challenge.expiresAt <= new Date() || challenge.attempts >= 5) {
+      return fail(res, 410, 'Mã xác minh hết hạn hoặc đã dùng', 'CHALLENGE_EXPIRED');
+    }
+    const suppliedHash = hashChallengeCode(challenge._id, req.body.verificationCode);
+    if (!crypto.timingSafeEqual(Buffer.from(suppliedHash, 'hex'), Buffer.from(challenge.codeHash, 'hex'))) {
+      await RegistrationChallenge.updateOne({ _id: challenge._id, usedAt: null, attempts: { $lt: 5 } }, { $inc: { attempts: 1 } });
+      return fail(res, 400, 'Mã xác minh không đúng', 'INVALID_VERIFICATION_CODE');
+    }
+    ({ eventId, ticketTypeId, fullName, email, phone, customFields } = challenge.toObject());
     const event = await Event.findById(eventId);
     if (!event) {
       return fail(res, 404, 'Không tìm thấy sự kiện', 'EVENT_NOT_FOUND');
     }
-    if (!REGISTRABLE_STATUSES.includes(event.status)) {
+    if (event.reviewStatus !== 'approved' || !REGISTRABLE_STATUSES.includes(event.status) || !await organizationIsActive(event.organizationId)) {
       return fail(
         res,
         409,
@@ -68,66 +139,54 @@ async function registerAttendee(req, res, next) {
         'EVENT_NOT_OPEN'
       );
     }
+    if (new Date(event.endAt).getTime() <= Date.now()) {
+      return fail(res, 409, 'Sự kiện đã kết thúc, không thể đăng ký thêm vé.', 'EVENT_ENDED');
+    }
 
     if (ticketTypeId) {
-      const ticketType = await TicketType.findOne({ _id: ticketTypeId, isActive: { $ne: false } });
+      ticketType = await TicketType.findOne({ _id: ticketTypeId, isActive: { $ne: false } });
       if (!ticketType || String(ticketType.eventId) !== String(eventId)) {
         return fail(res, 400, 'Loại vé không hợp lệ cho sự kiện này', 'TICKET_TYPE_NOT_FOUND');
       }
       if (ticketType.price > 0) return fail(res, 409, 'Vé trả phí chưa mở bán vì chưa tích hợp thanh toán', 'PAYMENT_NOT_AVAILABLE');
 
-      if (ticketType.quantityLimit != null) {
-        // Atomic: chỉ tăng quantitySold nếu vẫn còn chỗ tại đúng thời điểm
-        // update -> loại race condition khi nhiều người đăng ký cùng lúc
-        // giành vé cuối cùng (xem giải thích trong TicketType.model.js).
-        reservedTicketType = await TicketType.findOneAndUpdate(
-          { _id: ticketTypeId, isActive: { $ne: false }, $expr: { $lt: ['$quantitySold', '$quantityLimit'] } },
-          { $inc: { quantitySold: 1 } },
-          { new: true }
-        );
-        if (!reservedTicketType) {
-          return fail(res, 409, 'Loại vé này đã hết chỗ.', 'TICKET_SOLD_OUT');
-        }
-      } else {
-        reservedTicketType = await TicketType.findOneAndUpdate(
-          { _id: ticketTypeId, isActive: { $ne: false } },
-          { $inc: { quantitySold: 1 } },
-          { new: true }
-        );
-      }
     }
 
-    let attendee;
-    try {
-      attendee = await Attendee.create({
-        eventId,
-        ticketTypeId: reservedTicketType ? reservedTicketType._id : undefined,
-        fullName,
-        email,
-        phone,
-        customFields
-      });
-    } catch (err) {
-      // Rollback phần vé đã giữ chỗ ở bước trên nếu tạo attendee thất bại,
-      // nếu không quantitySold sẽ bị "kẹt" cao hơn thực tế mãi mãi.
-      if (reservedTicketType) {
-        await TicketType.findByIdAndUpdate(ticketTypeId, { $inc: { quantitySold: -1 } });
+    await withTransaction(async (session) => {
+      const options = session ? { session } : {};
+      if (!await organizationIsActive(event.organizationId, session)) throw Object.assign(new Error('Tổ chức đã bị khóa.'), { publicCode: 'ORGANIZATION_LOCKED', status: 409 });
+      const reservationFilter = { _id: ticketTypeId, eventId, isActive: { $ne: false }, price: 0 };
+      reservationFilter.$or = [{ quantityLimit: null }, { $expr: { $lt: ['$quantitySold', '$quantityLimit'] } }];
+      reservedTicketType = await TicketType.findOneAndUpdate(
+        reservationFilter,
+        { $inc: { quantitySold: 1 } },
+        { ...options, returnDocument: 'after' }
+      );
+      if (!reservedTicketType) {
+        const error = new Error('Loại vé này đã hết chỗ.');
+        error.status = 409;
+        error.publicCode = 'TICKET_SOLD_OUT';
+        throw error;
       }
-      if (err.code === 11000) {
-        return fail(
-          res,
-          409,
-          'Email này đã đăng ký sự kiện này rồi. Dùng chức năng "Tra cứu vé" để xem lại vé.',
-          'ALREADY_REGISTERED'
-        );
-      }
-      throw err;
-    }
-
-    // Best-effort, không chặn response nếu event.stats update lỗi.
-    Event.findByIdAndUpdate(eventId, { $inc: { 'stats.totalRegistered': 1 } }).catch((err) =>
-      console.error('[attendee.controller] Không cập nhật được stats.totalRegistered:', err)
-    );
+      [attendee] = await Attendee.create([{
+        eventId, ticketTypeId: reservedTicketType._id, fullName, email, phone, customFields,
+        emailVerifiedAt: new Date()
+      }], options);
+      const eventUpdate = await Event.updateOne(
+        { _id: eventId, ...bookingEventFilter() },
+        { $inc: { 'stats.totalRegistered': 1 } },
+        options
+      );
+      if (!eventUpdate.matchedCount) throw new Error('Sự kiện đã đóng trong lúc đăng ký');
+      statsUpdated = true;
+      const consumed = await RegistrationChallenge.updateOne(
+        { _id: challenge._id, usedAt: null, codeHash: challenge.codeHash, expiresAt: { $gt: new Date() }, attempts: { $lt: 5 } },
+        { $set: { usedAt: new Date() } }, options
+      );
+      if (!consumed.matchedCount) throw new Error('Mã xác minh đã dùng hoặc hết hạn trong lúc đăng ký');
+      challengeConsumed = true;
+    });
+    registrationCommitted = true;
 
     const qrDataUrl = await toQrDataUrl(attendee.qrCode);
 
@@ -157,22 +216,26 @@ async function registerAttendee(req, res, next) {
       201
     );
   } catch (err) {
-    if (reservedTicketType) {
-      TicketType.findByIdAndUpdate(ticketTypeId, { $inc: { quantitySold: -1 } }).catch(() => {});
+    if (!registrationCommitted && !hasTransactions) {
+      if (attendee) await Attendee.deleteOne({ _id: attendee._id }).catch(error => console.error('[register] attendee rollback failed:', error));
+      if (reservedTicketType) await TicketType.findByIdAndUpdate(ticketTypeId, { $inc: { quantitySold: -1 } }).catch(error => console.error('[register] quota rollback failed:', error));
+      if (statsUpdated) await Event.updateOne({ _id: eventId }, { $inc: { 'stats.totalRegistered': -1 } }).catch(error => console.error('[register] stats rollback failed:', error));
+      if (challengeConsumed) await RegistrationChallenge.updateOne({ _id: challenge._id }, { $unset: { usedAt: 1 } }).catch(error => console.error('[register] challenge rollback failed:', error));
     }
+    if (err.code === 11000) return fail(res, 409, 'Email này đã đăng ký sự kiện này rồi.', 'ALREADY_REGISTERED');
+    if (err.publicCode) return fail(res, err.status, err.message, err.publicCode);
     next(err);
   }
 }
 
 /**
- * GET /api/attendees/lookup?email=...&eventId=...
- * Tra cứu lại vé đã đăng ký bằng email (mục 2.1.7) — không cần tài khoản.
- * eventId là optional: bỏ trống để xem TẤT CẢ vé đã đăng ký bằng email đó.
+ * GET /api/attendees/lookup?email=...&ticketCode=...&eventId=...
+ * Cần cả email và mã vé để không lộ QR chỉ bằng cách đoán email.
  */
 async function lookupTickets(req, res, next) {
   try {
-    const { email, eventId } = req.query;
-    const filter = { email };
+    const { email, ticketCode, eventId } = req.query;
+    const filter = /^[a-f0-9]{24}$/i.test(ticketCode) ? { email, _id: ticketCode } : { email, ticketCode };
     if (eventId) filter.eventId = eventId;
 
     const attendees = await Attendee.find(filter)
@@ -181,12 +244,10 @@ async function lookupTickets(req, res, next) {
       .sort({ createdAt: -1 })
       .lean();
 
-    const data = await Promise.all(
-      attendees.map(async (a) => ({
-        ...toPublicAttendee(a),
-        qrDataUrl: a.status === 'cancelled' ? null : await toQrDataUrl(a.qrCode)
-      }))
-    );
+    // A short human-readable ticket code is only a lookup reference. QR is
+    // delivered to the verified mailbox; never expose a usable bearer token
+    // from a public search, including for tickets issued before verification.
+    const data = attendees.map(a => ({ ...toPublicAttendee(a), qrDataUrl: null }));
 
     return ok(res, data);
   } catch (err) {
@@ -197,18 +258,22 @@ async function lookupTickets(req, res, next) {
 /**
  * POST /api/attendees/resend
  * Gửi lại email chứa QR (mục 2.1.7: "resend khi gửi thất bại/mất email").
- * Body: { attendeeId } — attendeeId lấy từ kết quả GET /lookup, không cần
- * đăng nhập vì đã tra cứu bằng email trước đó rồi mới thấy được id này.
+ * Body: { attendeeId, ticketCode }. Mã vé là bằng chứng người gọi đã
+ * nhận vé; chỉ gửi tới email chủ vé và không trả QR trong API response.
  */
 async function resendQrEmail(req, res, next) {
   try {
-    const { attendeeId } = req.body;
+    const { attendeeId, ticketCode } = req.body;
 
     if (!mongoose.Types.ObjectId.isValid(attendeeId)) {
       return fail(res, 400, 'attendeeId không hợp lệ', 'INVALID_ID');
     }
 
-    const attendee = await Attendee.findById(attendeeId);
+    const codeFilter = /^[a-f0-9]{24}$/i.test(ticketCode) ? { _id: attendeeId } : { _id: attendeeId, ticketCode };
+    if (/^[a-f0-9]{24}$/i.test(ticketCode) && String(attendeeId).toLowerCase() !== ticketCode.toLowerCase()) {
+      return fail(res, 404, 'Không tìm thấy vé', 'ATTENDEE_NOT_FOUND');
+    }
+    const attendee = await Attendee.findOne(codeFilter);
     if (!attendee) {
       return fail(res, 404, 'Không tìm thấy vé', 'ATTENDEE_NOT_FOUND');
     }
@@ -229,7 +294,7 @@ async function resendQrEmail(req, res, next) {
       subjectPrefix: 'Gửi lại vé'
     });
 
-    return ok(res, { emailSent: !emailResult.devMode, qrDataUrl });
+    return ok(res, { emailSent: !emailResult.devMode });
   } catch (err) {
     next(err);
   }
@@ -306,7 +371,7 @@ async function listAttendees(req, res, next) {
     ]);
 
     const safeAttendees = attendees.map(a => {
-      const { qrSecret, ...rest } = a;
+      const { qrSecret, qrCode, ...rest } = a;
       return rest;
     });
 
@@ -348,7 +413,11 @@ async function getAttendee(req, res, next) {
       }
     }
 
-    const { qrSecret, ...safeAttendee } = attendee;
+    if (req.user.role === 'scanner_staff' && !(await ensureEventAccess(req.user, attendee.eventId?._id))) {
+      return fail(res, 403, 'Bạn không được gán vào sự kiện này', 'EVENT_NOT_ASSIGNED');
+    }
+
+    const { qrSecret, qrCode, ...safeAttendee } = attendee;
     return ok(res, safeAttendee);
   } catch (err) {
     next(err);
@@ -357,6 +426,9 @@ async function getAttendee(req, res, next) {
 
 async function createAttendee(req, res, next) {
   let reservedTicket = null;
+  let attendee = null;
+  let committed = false;
+  const hasTransactions = supportsMongoTransactions();
   try {
     const payload = req.body;
     const eventId = payload.eventId;
@@ -369,6 +441,7 @@ async function createAttendee(req, res, next) {
     if (req.user.role === 'organizer' && event.organizationId.toString() !== req.user.organizationId.toString()) {
       return fail(res, 403, 'Bạn không có quyền tạo attendee cho event này', 'FORBIDDEN');
     }
+    if (req.user.role === 'organizer' && (event.reviewStatus !== 'approved' || !REGISTRABLE_STATUSES.includes(event.status) || +event.endAt <= Date.now())) return fail(res, 409, 'Chỉ phát vé sau khi Admin duyệt và khi sự kiện còn mở đăng ký.', 'EVENT_NOT_OPEN');
 
     if (payload.email) {
       const existing = await Attendee.findOne({
@@ -383,21 +456,31 @@ async function createAttendee(req, res, next) {
     const ticket = await TicketType.findOne({ _id: payload.ticketTypeId, eventId, isActive: { $ne: false }, price: 0 });
     if (!ticket) return fail(res, 400, 'Chọn loại vé miễn phí hợp lệ cho sự kiện', 'TICKET_TYPE_NOT_FOUND');
     const ticketFilter = { _id: ticket._id, isActive: { $ne: false }, price: 0 };
-    if (ticket.quantityLimit != null) ticketFilter.$expr = { $lt: ['$quantitySold', '$quantityLimit'] };
-    reservedTicket = await TicketType.findOneAndUpdate(ticketFilter, { $inc: { quantitySold: 1 } }, { new: true });
-    if (!reservedTicket) return fail(res, 409, 'Loại vé này đã hết chỗ', 'TICKET_SOLD_OUT');
-
-    const attendee = await Attendee.create({ ...payload, ticketTypeId: reservedTicket._id });
-    try {
-      await Event.findByIdAndUpdate(eventId, { $inc: { 'stats.totalRegistered': 1 } });
-    } catch (error) {
-      await Attendee.deleteOne({ _id: attendee._id });
-      throw error;
-    }
-    const { qrSecret, ...safeAttendee } = attendee.toObject();
+    ticketFilter.$or = [{ quantityLimit: null }, { $expr: { $lt: ['$quantitySold', '$quantityLimit'] } }];
+    await withTransaction(async (session) => {
+      const options = session ? { session } : {};
+      if (req.user.role === 'organizer' && !await organizationIsActive(event.organizationId, session)) throw Object.assign(new Error('Tổ chức đã bị khóa.'), { publicCode: 'ORGANIZATION_LOCKED', status: 409 });
+      reservedTicket = await TicketType.findOneAndUpdate(ticketFilter, { $inc: { quantitySold: 1 } }, { ...options, returnDocument: 'after' });
+      if (!reservedTicket) {
+        const error = new Error('Loại vé này đã hết chỗ');
+        error.status = 409;
+        error.publicCode = 'TICKET_SOLD_OUT';
+        throw error;
+      }
+      [attendee] = await Attendee.create([{ ...payload, ticketTypeId: reservedTicket._id }], options);
+      const stats = await Event.updateOne({ _id: eventId, ...(req.user.role === 'organizer' ? bookingEventFilter() : { status: { $ne: 'cancelled' }, reviewStatus: { $ne: 'pending' } }) }, { $inc: { 'stats.totalRegistered': 1 } }, options);
+      if (!stats.matchedCount) throw new Error('Sự kiện biến mất trong lúc tạo vé');
+    });
+    committed = true;
+    const { qrSecret, qrCode, ...safeAttendee } = attendee.toObject();
     return ok(res, safeAttendee, 201);
   } catch (err) {
-    if (reservedTicket) await TicketType.findByIdAndUpdate(reservedTicket._id, { $inc: { quantitySold: -1 } });
+    if (!committed && !hasTransactions) {
+      if (attendee) await Attendee.deleteOne({ _id: attendee._id }).catch(error => console.error('[createAttendee] rollback attendee failed:', error));
+      if (reservedTicket) await TicketType.findByIdAndUpdate(reservedTicket._id, { $inc: { quantitySold: -1 } }).catch(error => console.error('[createAttendee] rollback quota failed:', error));
+    }
+    if (err.code === 11000) return fail(res, 409, 'Email đã tồn tại trong sự kiện', 'DUPLICATE_EMAIL_IN_EVENT');
+    if (err.publicCode) return fail(res, err.status, err.message, err.publicCode);
     next(err);
   }
 }
@@ -424,7 +507,7 @@ async function updateAttendee(req, res, next) {
     }
 
     const updated = await Attendee.findByIdAndUpdate(id, req.body, { new: true, runValidators: true });
-    const { qrSecret, ...safeAttendee } = updated.toObject();
+    const { qrSecret, qrCode, ...safeAttendee } = updated.toObject();
     return ok(res, safeAttendee);
   } catch (err) {
     next(err);
@@ -452,8 +535,12 @@ async function deleteAttendee(req, res, next) {
       return fail(res, 403, 'Bạn không có quyền xóa attendee này', 'FORBIDDEN');
     }
 
-    // Giữ attendee để bảo toàn lịch sử/audit và làm QR hiện tại mất hiệu lực.
-    await Attendee.findByIdAndUpdate(id, { $set: { status: 'cancelled' }, $inc: { qrVersion: 1 } });
+    // Giữ vé và dấu vết người hủy. Không tăng qrVersion: status=cancelled
+    // đã chặn check-in, còn tăng version riêng sẽ khiến QR lưu trong DB lệch.
+    await Attendee.findOneAndUpdate(
+      { _id: id, status: { $ne: 'cancelled' } },
+      { $set: { status: 'cancelled', cancelledAt: new Date(), cancelledBy: req.user.id }, $inc: { version: 1 } }
+    );
     return ok(res, { message: 'Attendee đã được hủy' });
   } catch (err) {
     next(err);
@@ -479,6 +566,7 @@ async function importAttendees(req, res, next) {
     if (req.user.role === 'organizer' && event.organizationId.toString() !== req.user.organizationId.toString()) {
       return fail(res, 403, 'Bạn không có quyền import attendee cho event này', 'FORBIDDEN');
     }
+    if (event.reviewStatus === 'pending' || (req.user.role === 'organizer' && (event.reviewStatus !== 'approved' || !REGISTRABLE_STATUSES.includes(event.status) || +event.endAt <= Date.now()))) return fail(res, 409, 'Chỉ nhập người tham dự khi sự kiện đã duyệt và đang mở đăng ký.', 'EVENT_NOT_OPEN');
 
     let workbook;
     try {
@@ -576,34 +664,44 @@ async function importAttendees(req, res, next) {
         ticketTypeId,
         status,
         qrVersion,
-        checkIn: checkedIn ? { isCheckedIn: true, checkInAt, gate: gate || undefined, method: 'kiosk' } : undefined
+        checkIn: checkedIn ? { isCheckedIn: true, checkInAt, gate: gate || undefined, method: 'manual',
+          checkInBy: req.user.id, manualReason: 'Nhập danh sách điểm danh từ Excel' } : undefined
       };
 
       let reserved = false;
       let createdAttendee = null;
       let statsUpdated = false;
       try {
-        const filter = { _id: ticketTypeId, price: 0, isActive: { $ne: false } };
-        if (ticketType.quantityLimit != null) filter.$expr = { $lt: ['$quantitySold', '$quantityLimit'] };
-        const reservation = await TicketType.findOneAndUpdate(filter, { $inc: { quantitySold: 1 } });
-        if (!reservation) throw new Error('Loại vé đã hết chỗ');
-        reserved = true;
-        const attendee = await Attendee.create(attendeeData);
-        createdAttendee = attendee;
+        await withTransaction(async (session) => {
+          const options = session ? { session } : {};
+          if (req.user.role === 'organizer' && !await organizationIsActive(event.organizationId, session)) throw Object.assign(new Error('Tổ chức đã bị khóa.'), { publicCode: 'ORGANIZATION_LOCKED', status: 409 });
+          const filter = { _id: ticketTypeId, eventId, price: 0, isActive: { $ne: false } };
+          filter.$or = [{ quantityLimit: null }, { $expr: { $lt: ['$quantitySold', '$quantityLimit'] } }];
+          const reservation = await TicketType.findOneAndUpdate(filter, { $inc: { quantitySold: 1 } }, options);
+          if (!reservation) throw new Error('Loại vé đã hết chỗ');
+          reserved = true;
+          [createdAttendee] = await Attendee.create([attendeeData], options);
+          const stats = await Event.updateOne({ _id: eventId, ...(req.user.role === 'organizer' ? bookingEventFilter() : { status: { $ne: 'cancelled' }, reviewStatus: { $ne: 'pending' } }) }, { $inc: { 'stats.totalRegistered': 1, 'stats.totalCheckedIn': checkedIn ? 1 : 0 } }, options);
+          if (!stats.matchedCount) throw new Error('Sự kiện biến mất trong lúc import');
+          statsUpdated = true;
+          if (checkedIn) await CheckInLog.create([{ eventId, attendeeId: createdAttendee._id,
+            result: 'success', method: 'manual', source: 'attendee_import', importedBy: req.user.id,
+            manualReason: 'Nhập danh sách điểm danh từ Excel', gate: gate || undefined,
+            clientTimestamp: checkInAt }], options);
+        });
         existingEmailSet.add(email);
-        await Event.findByIdAndUpdate(eventId, { $inc: { 'stats.totalRegistered': 1, 'stats.totalCheckedIn': checkedIn ? 1 : 0 } });
-        statsUpdated = true;
-        if (checkedIn) await CheckInLog.create({ eventId, attendeeId: attendee._id, result: 'success', method: 'manual', gate: gate || undefined, serverReceivedAt: checkInAt, createdAt: checkInAt });
-        const { qrSecret, ...safe } = attendee.toObject();
+        const { qrSecret, qrCode, ...safe } = createdAttendee.toObject();
         results.push(safe);
       } catch (err) {
-        if (createdAttendee) {
-          await CheckInLog.deleteMany({ attendeeId: createdAttendee._id });
-          await Attendee.deleteOne({ _id: createdAttendee._id });
-          existingEmailSet.delete(email);
+        if (!supportsMongoTransactions()) {
+          if (createdAttendee) {
+            await CheckInLog.deleteMany({ attendeeId: createdAttendee._id });
+            await Attendee.deleteOne({ _id: createdAttendee._id });
+            existingEmailSet.delete(email);
+          }
+          if (statsUpdated) await Event.findByIdAndUpdate(eventId, { $inc: { 'stats.totalRegistered': -1, 'stats.totalCheckedIn': checkedIn ? -1 : 0 } });
+          if (reserved) await TicketType.findByIdAndUpdate(ticketTypeId, { $inc: { quantitySold: -1 } });
         }
-        if (statsUpdated) await Event.findByIdAndUpdate(eventId, { $inc: { 'stats.totalRegistered': -1, 'stats.totalCheckedIn': checkedIn ? -1 : 0 } });
-        if (reserved) await TicketType.findByIdAndUpdate(ticketTypeId, { $inc: { quantitySold: -1 } });
         if (err.code === 11000) {
           errors.push({ row: rowNum, error: 'Email đã tồn tại trong event (race condition)', data: row });
         } else {
@@ -633,6 +731,7 @@ function getCell(row, keys) {
 }
 
 module.exports = {
+  requestRegistrationCode,
   registerAttendee,
   lookupTickets,
   resendQrEmail,

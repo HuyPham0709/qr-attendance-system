@@ -20,6 +20,7 @@ const SCREEN_ICONS: Record<Screen, React.ReactNode> = {
   attendees: <UsersThree size={18} />,
   'staff-audit': <ShieldCheck size={18} />,
   organizations: <Buildings size={18} />,
+  accounts: <UsersThree size={18} />,
 }
 
 const ROLE_LABELS: Record<AuthUser['role'], string> = {
@@ -53,9 +54,9 @@ export function Sidebar({ screen, onNavigate, user, onLogout }: SidebarProps) {
   const navItems = navForRole(role)
 
   return (
-    <aside className="w-64 h-screen bg-[#14211D] text-[#FFFDF7] flex flex-col shrink-0 relative z-20 border-r border-[#20332D]">
+    <aside className="relative z-20 flex w-full shrink-0 flex-col border-b border-[#20332D] bg-[#14211D] text-[#FFFDF7] md:h-screen md:w-64 md:border-b-0 md:border-r">
       {/* Brand Header */}
-      <div className="px-5 py-5 border-b border-[#20332D] flex items-center justify-between">
+      <div className="flex items-center justify-between border-b border-[#20332D] px-3 py-2 md:px-5 md:py-5">
         <div className="flex items-center gap-3">
           <div className="w-9 h-9 rounded-lg bg-[#FF5A36] text-white flex items-center justify-center font-black shadow-xs">
             <QrCode size={22} weight="bold" />
@@ -68,11 +69,12 @@ export function Sidebar({ screen, onNavigate, user, onLogout }: SidebarProps) {
             <div className="text-[#8E9893] text-[11px] font-mono uppercase tracking-wider">Event Operations</div>
           </div>
         </div>
+        <button type="button" onClick={handleLogout} aria-label="Đăng xuất" className="flex min-h-12 min-w-12 items-center justify-center rounded-lg text-[#FFFDF7] hover:bg-[#20332D] focus-visible:outline-2 focus-visible:outline-[#FF5A36] md:hidden"><SignOut size={20} weight="bold" /></button>
       </div>
 
       {/* Navigation */}
-      <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
-        <div className="px-3 pb-2 text-[10px] font-mono uppercase tracking-widest text-[#8E9893]">
+      <nav className="flex shrink-0 gap-1 overflow-x-auto px-2 py-2 md:block md:flex-1 md:space-y-1 md:overflow-y-auto md:px-3 md:py-4">
+        <div className="hidden px-3 pb-2 text-[10px] font-mono uppercase tracking-widest text-[#8E9893] md:block">
           Bàn Điều Hành
         </div>
         {navItems.map(item => {
@@ -81,7 +83,7 @@ export function Sidebar({ screen, onNavigate, user, onLogout }: SidebarProps) {
             <button
               key={item.id}
               onClick={() => onNavigate(item.id)}
-              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-all duration-150 relative cursor-pointer
+              className={`relative flex min-h-12 shrink-0 items-center gap-2 rounded-lg px-3 text-xs font-medium transition-all duration-150 cursor-pointer md:w-full md:gap-3 md:px-3.5 md:py-2.5 md:text-sm
                 ${active
                   ? 'bg-[#20332D] text-[#FFFDF7] shadow-xs font-semibold'
                   : 'text-[#8E9893] hover:text-[#FFFDF7] hover:bg-[#1A2B25]'
@@ -100,7 +102,7 @@ export function Sidebar({ screen, onNavigate, user, onLogout }: SidebarProps) {
       </nav>
 
       {/* Footer Profile */}
-      <div className="p-3 border-t border-[#20332D] bg-[#0E1714]">
+      <div className="hidden border-t border-[#20332D] bg-[#0E1714] p-3 md:block">
         <div className="flex items-center gap-3 p-2 rounded-lg bg-[#14211D] border border-[#20332D]">
           <div className="w-8 h-8 rounded-md bg-[#C7F36B] text-[#14211D] flex items-center justify-center text-xs font-mono font-bold shrink-0">
             {initialsFor(user)}

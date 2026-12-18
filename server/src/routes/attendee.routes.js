@@ -4,6 +4,7 @@ const { authenticate, authorize } = require('../middlewares/auth.middleware');
 const { validate } = require('../middlewares/validate.middleware');
 const { attendeePublicRateLimiter, scanRateLimiter } = require('../middlewares/rateLimiter.middleware');
 const {
+  requestRegistrationCode,
   registerAttendee,
   lookupTickets,
   resendQrEmail,
@@ -17,6 +18,7 @@ const {
 const { scanCheckIn, manualCheckIn } = require('../controllers/checkin.controller');
 const { getAttendeeQr, revokeAttendeeQr } = require('../controllers/qr.controller');
 const {
+  registrationCodeRequestSchema,
   registerAttendeeSchema,
   lookupTicketsSchema,
   resendQrEmailSchema,
@@ -44,6 +46,13 @@ const upload = multer({
     }
   }
 });
+
+router.post(
+  '/register/request-code',
+  attendeePublicRateLimiter,
+  validate(registrationCodeRequestSchema),
+  requestRegistrationCode
+);
 
 router.post(
   '/register',

@@ -7,7 +7,7 @@ const objectId = z
 
 // --- PUBLIC ---
 
-const registerAttendeeSchema = z.object({
+const registrationCodeRequestSchema = z.object({
   eventId: objectId,
   ticketTypeId: objectId,
   fullName: z.string().trim().min(2, 'Họ tên phải có ít nhất 2 ký tự').max(120),
@@ -32,8 +32,14 @@ const registerAttendeeSchema = z.object({
     .optional()
 });
 
+const registerAttendeeSchema = z.object({
+  challengeId: objectId,
+  verificationCode: z.string().regex(/^[0-9]{6}$/, 'Mã xác minh phải có 6 chữ số')
+});
+
 const lookupTicketsSchema = z.object({
   email: z.string().trim().toLowerCase().email('Email không hợp lệ').max(160),
+  ticketCode: z.string().trim().toUpperCase().regex(/^([A-Z0-9]{6,16}|[A-F0-9]{24})$/, 'Mã vé không hợp lệ'),
   // Không bắt buộc: cho phép tra cứu vé ở TẤT CẢ sự kiện đăng ký bằng
   // email này, hoặc thu hẹp về 1 sự kiện cụ thể nếu người dùng vào từ
   // trang sự kiện đó.
@@ -41,7 +47,8 @@ const lookupTicketsSchema = z.object({
 });
 
 const resendQrEmailSchema = z.object({
-  attendeeId: objectId
+  attendeeId: objectId,
+  ticketCode: z.string().trim().toUpperCase().regex(/^([A-Z0-9]{6,16}|[A-F0-9]{24})$/, 'Mã vé không hợp lệ')
 });
 
 // --- ADMIN ---
@@ -50,16 +57,21 @@ const createAttendeeSchema = z.object({
   eventId: z.string().regex(/^[a-fA-F0-9]{24}$/, 'eventId không hợp lệ'),
   ticketTypeId: z.string().regex(/^[a-fA-F0-9]{24}$/, 'ticketTypeId không hợp lệ'),
   fullName: z.string().trim().min(1, 'Thiếu họ tên'),
-  email: z.string().trim().email('Email không hợp lệ'),
+  email: z.string().trim().toLowerCase().email('Email không hợp lệ'),
   phone: z.string().trim().optional(),
   // Trạng thái check-in phải đi qua endpoint ghi log, không được tạo trực tiếp.
   status: z.literal('registered').default('registered'),
   customFields: z.any().optional()
 });
 
-const updateAttendeeSchema = createAttendeeSchema.partial().omit({ eventId: true });
+// Identity fields only. Ticket assignment and check-in status have their own
+// quota/audit flows and must never be changed by a generic PATCH.
+const updateAttendeeSchema = createAttendeeSchema.pick({
+  fullName: true, email: true, phone: true, customFields: true
+}).partial().strict();
 
 module.exports = {
+  registrationCodeRequestSchema,
   registerAttendeeSchema,
   lookupTicketsSchema,
   resendQrEmailSchema,

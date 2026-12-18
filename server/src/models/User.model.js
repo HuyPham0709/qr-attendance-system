@@ -1,7 +1,7 @@
 const mongoose = require('mongoose');
 
 const userSchema = new mongoose.Schema({
-  organizationId: { type: mongoose.Schema.Types.ObjectId, ref: 'Organization', required: true },
+  organizationId: { type: mongoose.Schema.Types.ObjectId, ref: 'Organization', required() { return this.role !== 'super_admin'; } },
   name: String,
   email: { type: String, required: true, unique: true, lowercase: true, trim: true },
   // select: false -> passwordHash không tự động trả về trong các query bình thường

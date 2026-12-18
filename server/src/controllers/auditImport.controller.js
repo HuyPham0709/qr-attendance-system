@@ -4,6 +4,8 @@ const CheckInLog = require('../models/CheckInLog.model');
 const Event = require('../models/Event.model');
 const Attendee = require('../models/Attendee.model');
 const { ok, fail } = require('../utils/apiResponse');
+const { createHash } = require('crypto');
+const { withTransaction } = require('../utils/mongoTransaction');
 
 const RESULTS = new Set(['success', 'duplicate', 'invalid_qr', 'expired_qr', 'wrong_geo', 'revoked']);
 
@@ -21,6 +23,7 @@ async function importAuditLogs(req, res, next) {
     const sheet = workbook.Sheets[workbook.SheetNames[0]];
     const rows = XLSX.utils.sheet_to_json(sheet, { defval: '' });
     if (!rows.length) return fail(res, 400, 'File không có dữ liệu', 'EMPTY_FILE');
+    if (rows.length > 1000) return fail(res, 400, 'Tối đa 1000 dòng mỗi lần nhập', 'IMPORT_TOO_LARGE');
 
     const errors = [];
     const prepared = [];
@@ -63,9 +66,19 @@ async function importAuditLogs(req, res, next) {
     }
     if (errors.length) return fail(res, 400, 'File không hợp lệ, chưa có dữ liệu nào được import', 'IMPORT_VALIDATION_ERROR', errors);
 
-    const documents = prepared.map(row => ({ eventId: row.eventId, attendeeId: row.attendeeId, result: row.result, scannedBy: req.user.id, gate: row.gate || undefined, deviceId: row.deviceId || undefined, clientTimestamp: row.clientTimestamp }));
-    await CheckInLog.insertMany(documents, { ordered: true });
-    return ok(res, { imported: documents.length, failed: 0 });
+    const fileHash = createHash('sha256').update(req.file.buffer).digest('hex');
+    const documents = prepared.map(row => ({ eventId: row.eventId, attendeeId: row.attendeeId,
+      result: row.result, source: 'audit_import', importedBy: req.user.id,
+      importKey: `${fileHash}:${row.line}`, gate: row.gate || undefined,
+      deviceId: row.deviceId || undefined, clientTimestamp: row.clientTimestamp }));
+    let imported = 0;
+    await withTransaction(async session => {
+      const result = await CheckInLog.bulkWrite(documents.map(document => ({ updateOne: {
+        filter: { importKey: document.importKey }, update: { $setOnInsert: document }, upsert: true
+      } })), { ordered: true, ...(session ? { session } : {}) });
+      imported = result.upsertedCount;
+    });
+    return ok(res, { imported, skipped: documents.length - imported, failed: 0 });
   } catch (err) {
     next(err);
   }

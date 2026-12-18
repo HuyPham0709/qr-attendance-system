@@ -11,6 +11,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const mongoose = require('mongoose');
+const { testOrganization, cleanupTestOrganizations } = require('../testHelpers/organizations');
 
 const Attendee = require('../models/Attendee.model');
 const Event = require('../models/Event.model');
@@ -22,7 +23,7 @@ const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/qr-att
 
 test.before(async () => {
   if (mongoose.connection.readyState === 0) {
-    await mongoose.connect(MONGODB_URI);
+    await mongoose.connect(MONGODB_URI, { dbName: 'qr_attendance_test_checkin' });
   }
 });
 
@@ -34,6 +35,7 @@ test.after(async () => {
   await Attendee.deleteMany({ eventId: { $in: eventIds } });
   await CheckInLog.deleteMany({ eventId: { $in: eventIds } });
   await Event.deleteMany({ _id: { $in: eventIds } });
+  await cleanupTestOrganizations();
   await mongoose.disconnect();
 });
 
@@ -57,12 +59,12 @@ async function createTestEvent(overrides = {}) {
   const orgId = new mongoose.Types.ObjectId('111111111111111111111111');
   const uniqueSuffix = Date.now() + '-' + Math.random().toString(36).slice(2);
   return await Event.create({
-    organizationId: orgId,
+    organizationId: await testOrganization(orgId),
     name: 'Integration Test Event ' + uniqueSuffix,
     slug: 'int-test-' + uniqueSuffix,
     startAt: new Date(Date.now() - 3600000),
     endAt: new Date(Date.now() + 3600000),
-    status: 'ongoing',
+    status: 'ongoing', reviewStatus: 'approved',
     settings: {
       allowMultipleCheckIn: false,
       requireGeoFence: false
@@ -100,6 +102,26 @@ async function createTestAttendee(event, overrides = {}) {
 
   return { attendee, token };
 }
+
+test('Integration: quét vé của sự kiện khác không ghi nhận check-in', async () => {
+  const ticketEvent = await createTestEvent();
+  const selectedEvent = await createTestEvent();
+  const { attendee, token } = await createTestAttendee(ticketEvent);
+  const req = {
+    body: { token, eventId: String(selectedEvent._id), gate: 'GATE-A', clientScanId: 'scan-wrong-event-' + Date.now() },
+    user: { id: new mongoose.Types.ObjectId(), role: 'super_admin' }
+  };
+  const res = makeMockRes();
+  let nextErr = null;
+
+  await scanCheckIn(req, res, (err) => { nextErr = err; });
+
+  assert.equal(nextErr, null);
+  assert.equal(res.statusCode, 409);
+  assert.equal(res.body.code, 'WRONG_EVENT');
+  assert.equal((await Attendee.findById(attendee._id)).checkIn.isCheckedIn, false);
+  assert.equal((await Event.findById(ticketEvent._id)).stats.totalCheckedIn, 0);
+});
 
 test('Integration: 1. Commit hoàn chỉnh — Attendee + Stats + CheckInLog', async () => {
   const event = await createTestEvent();
@@ -185,8 +207,8 @@ test('Integration: 3. Rollback khi Stats thất bại — không đổi status a
   const { attendee, token } = await createTestAttendee(event);
 
   // Giả lập lỗi khi update stats
-  const originalFindByIdAndUpdate = Event.findByIdAndUpdate;
-  Event.findByIdAndUpdate = async function (...args) {
+  const originalFindByIdAndUpdate = Event.findOneAndUpdate;
+  Event.findOneAndUpdate = async function (...args) {
     throw new Error('MOCK_EVENT_STATS_FAILURE');
   };
 
@@ -205,7 +227,7 @@ test('Integration: 3. Rollback khi Stats thất bại — không đổi status a
   try {
     await scanCheckIn(req, res, (err) => { nextErr = err; });
   } finally {
-    Event.findByIdAndUpdate = originalFindByIdAndUpdate;
+    Event.findOneAndUpdate = originalFindByIdAndUpdate;
   }
 
   assert.ok(nextErr, 'Phải ném lỗi ra next(err)');

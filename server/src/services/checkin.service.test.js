@@ -34,6 +34,9 @@ function makeEvent(overrides = {}) {
   return {
     _id: overrides._id ?? '64f1c2b2b2b2b2b2b2b2b2b3',
     status: overrides.status ?? 'ongoing',
+    reviewStatus: overrides.reviewStatus ?? 'approved',
+    startAt: overrides.startAt ?? new Date(Date.now() - 3600000),
+    endAt: overrides.endAt ?? new Date(Date.now() + 3600000),
     settings: {
       allowMultipleCheckIn: false,
       requireGeoFence: false,

@@ -9,6 +9,7 @@ const geoSchema = z.object({
 const scanCheckInSchema = z.object({
   clientScanId: z.string().trim().min(1).max(160).optional(),
   token: z.string().min(1, 'Thiếu token QR'),
+  eventId: z.string().regex(/^[0-9a-fA-F]{24}$/, 'eventId không hợp lệ').optional(),
   gate: z.string().trim().min(1).optional(),
   deviceId: z.string().trim().min(1).optional(),
   // geo optional ở tầng validate — evaluateCheckIn() tự quyết định có bắt
@@ -44,6 +45,7 @@ const syncBatchSchema = z.object({
       z.object({
         clientScanId: z.string().trim().min(1).max(160).optional(),
         token: z.string().min(1, 'Thiếu token QR'),
+        geo: geoSchema.optional(),
         clientTimestamp: z.coerce.date().optional()
       })
     )

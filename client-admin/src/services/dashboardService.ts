@@ -1,4 +1,16 @@
 import { get } from './api';
+import type { ScanOutcome } from '../utils/scanResults';
+
+export interface DashboardActivity {
+  logId: string;
+  eventId: string;
+  name: string;
+  time: string;
+  createdAt: string;
+  gate: string;
+  result: ScanOutcome;
+  errorMessage?: string;
+}
 
 export interface DashboardStats {
   organizationName: string;
@@ -6,12 +18,7 @@ export interface DashboardStats {
   totalCheckedIn: number;
   attendanceRate: string;
   revokedCount: number;
-  recentActivity: Array<{
-    name: string;
-    time: string;
-    gate: string;
-    status: string;
-  }>;
+  recentActivity: DashboardActivity[];
 }
 
 export interface SystemStats {

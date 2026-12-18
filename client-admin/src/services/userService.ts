@@ -18,12 +18,14 @@ export interface UsersResponse {
   pagination: { page: number; limit: number; total: number; pages: number };
 }
 
-export async function listUsers(params?: { page?: number; limit?: number; role?: string; search?: string }): Promise<UsersResponse> {
+export async function listUsers(params?: { page?: number; limit?: number; role?: string; search?: string; organizationId?: string; includeInactive?: boolean }): Promise<UsersResponse> {
   const query = new URLSearchParams();
   if (params?.page) query.set('page', String(params.page));
   if (params?.limit) query.set('limit', String(params.limit));
   if (params?.role) query.set('role', params.role);
   if (params?.search) query.set('search', params.search);
+  if (params?.organizationId) query.set('organizationId', params.organizationId);
+  if (params?.includeInactive) query.set('includeInactive', 'true');
   return get<UsersResponse>(`/api/users?${query.toString()}`);
 }
 

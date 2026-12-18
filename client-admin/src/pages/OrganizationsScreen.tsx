@@ -3,6 +3,7 @@ import { Toast } from '../components/ui/Toast'
 import { Button } from '../components/ui/Button'
 import { Input } from '../components/ui/Input'
 import { Modal } from '../components/ui/Modal'
+import { OrganizerAccountsModal } from '../components/OrganizerAccountsModal'
 import { createOrganization, deleteOrganization, listOrganizations, OrganizationItem, updateOrganization } from '../services/organizationService'
 
 // Mục 1.1 spec — chức năng của Super Admin: "Quản lý tài khoản Organizer
@@ -32,6 +33,9 @@ export function OrganizationsScreen() {
   const [editing, setEditing] = useState<OrganizationItem | null>(null)
   const [name, setName] = useState('')
   const [slug, setSlug] = useState('')
+  const [ownerEmail, setOwnerEmail] = useState('')
+  const [createStatus, setCreateStatus] = useState<'pending' | 'active'>('pending')
+  const [accountOrg, setAccountOrg] = useState<OrganizationItem | null>(null)
   const [saving, setSaving] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' } | null>(null)
@@ -42,6 +46,7 @@ export function OrganizationsScreen() {
   }
 
   function statusOf(org: OrganizationItem): Status {
+    if (org.status === 'locked') return 'locked'
     if (org.isActive === false) return 'deleted'
     if (org.status) return org.status
     return 'active'
@@ -59,29 +64,29 @@ export function OrganizationsScreen() {
   useEffect(() => { loadOrganizations() }, [page, search])
 
   function openCreate() {
-    setEditing(null); setName(''); setSlug(''); setShowForm(true)
+    setEditing(null); setName(''); setSlug(''); setOwnerEmail(''); setCreateStatus('pending'); setShowForm(true)
   }
 
   function openEdit(org: OrganizationItem) {
-    setEditing(org); setName(org.name); setSlug(org.slug); setShowForm(true)
+    setEditing(org); setName(org.name); setSlug(org.slug); setOwnerEmail(org.ownerEmail || ''); setShowForm(true)
   }
 
   async function saveOrganization() {
     if (!name.trim() || (!editing && !slug.trim())) return
     setSaving(true)
     try {
-      if (editing) await updateOrganization(editing._id, { name: name.trim() })
-      else await createOrganization({ name: name.trim(), slug: slug.trim() })
+      if (editing) await updateOrganization(editing._id, { name: name.trim(), ownerEmail: ownerEmail.trim() })
+      else await createOrganization({ name: name.trim(), slug: slug.trim(), status: createStatus, ...(ownerEmail.trim() ? { ownerEmail: ownerEmail.trim() } : {}) })
       setShowForm(false); showToast(editing ? 'Đã cập nhật tổ chức' : 'Đã tạo tổ chức'); loadOrganizations()
     } catch (err: any) { showToast(err.message || 'Không thể lưu tổ chức', 'error') }
     finally { setSaving(false) }
   }
 
   async function toggleOrganization(org: OrganizationItem) {
-    const nextStatus: Status = statusOf(org) === 'locked' ? 'active' : 'locked'
+    const nextStatus: Status = ['locked', 'pending'].includes(statusOf(org)) ? 'active' : 'locked'
     setBusyId(org._id)
     try {
-      await updateOrganization(org._id, { status: nextStatus })
+      await updateOrganization(org._id, { status: nextStatus, isActive: true })
       showToast(nextStatus === 'locked' ? 'Đã khóa tổ chức' : 'Đã mở khóa tổ chức')
       loadOrganizations()
     } catch (err: any) { showToast(err.message || 'Không thể cập nhật trạng thái', 'error') }
@@ -92,17 +97,17 @@ export function OrganizationsScreen() {
     setBusyId(org._id)
     try {
       await updateOrganization(org._id, { isActive: true, status: 'active' })
-      showToast('Đã restore tổ chức')
+      showToast('Đã khôi phục tổ chức')
       loadOrganizations()
-    } catch (err: any) { showToast(err.message || 'Không thể restore tổ chức', 'error') }
+    } catch (err: any) { showToast(err.message || 'Không thể khôi phục tổ chức', 'error') }
     finally { setBusyId(null) }
   }
 
   async function removeOrganization(org: OrganizationItem) {
-    if (!window.confirm(`Xóa tổ chức "${org.name}"?`)) return
+    if (!window.confirm(`Lưu trữ tổ chức "${org.name}"? Tài khoản và sự kiện của tổ chức sẽ ngừng hoạt động; dữ liệu được giữ lại.`)) return
     setBusyId(org._id)
-    try { await deleteOrganization(org._id); showToast('Đã xóa tổ chức'); loadOrganizations() }
-    catch (err: any) { showToast(err.message || 'Không thể xóa tổ chức', 'error') }
+    try { await deleteOrganization(org._id); showToast('Đã lưu trữ tổ chức'); loadOrganizations() }
+    catch (err: any) { showToast(err.message || 'Không thể lưu trữ tổ chức', 'error') }
     finally { setBusyId(null) }
   }
 
@@ -114,20 +119,11 @@ export function OrganizationsScreen() {
     <div className="p-6 space-y-5">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-xl font-bold text-slate-900">Organizations</h1>
+          <h1 className="text-xl font-bold text-slate-900">Tổ chức</h1>
           <p className="text-sm text-slate-500">
-            {total} tổ chức trên hệ thống · {activeCount} active · {pendingCount} chờ duyệt · {deletedCount} đã xóa mềm
+            {total} tổ chức trên hệ thống · Trang này: {activeCount} hoạt động · {pendingCount} chờ duyệt · {deletedCount} lưu trữ
           </p>
         </div>
-      </div>
-
-      <div className="flex items-start gap-3 p-3.5 bg-blue-50 border border-blue-200 rounded-xl">
-        <span className="text-blue-500 mt-0.5">ℹ️</span>
-        <p className="text-xs text-blue-800 leading-relaxed">
-          Đây là dữ liệu cấp tổ chức — theo nguyên tắc least privilege (mục 1.1 spec), Super Admin không
-          xem danh sách attendee (tên/email/SĐT người tham dự) của các tổ chức. Muốn xem hoạt động
-          check-in, dùng tab <span className="font-semibold">Staff &amp; Audit → Audit Log</span>.
-        </p>
       </div>
 
       <div className="flex items-end justify-between gap-3">
@@ -139,7 +135,7 @@ export function OrganizationsScreen() {
         <table className="w-full text-sm">
           <thead>
             <tr className="bg-slate-50 border-b border-slate-100">
-              {['Organization', 'Events*', 'Created', 'Status', 'Actions'].map(h => (
+              {['Tổ chức', 'Sự kiện', 'Ngày tạo', 'Trạng thái', 'Thao tác'].map(h => (
                 <th key={h} className="px-5 py-3.5 text-left text-xs font-semibold text-slate-500 uppercase tracking-wide">{h}</th>
               ))}
             </tr>
@@ -157,18 +153,19 @@ export function OrganizationsScreen() {
                   </div>
                 </td>
                 <td className="px-5 py-4">
-                  <span title="Server hiện trả eventsCount = 0; số liệu sẽ được cập nhật khi backend tính thật." className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-slate-100 text-slate-700 text-xs font-bold">{o.eventsCount}</span>
+                  <span title="Số sự kiện của tổ chức" className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-slate-100 text-slate-700 text-xs font-bold">{o.eventsCount}</span>
                 </td>
                 <td className="px-5 py-4 text-xs text-slate-500 font-mono">{new Date(o.createdAt).toLocaleDateString('vi-VN')}</td>
                 <td className="px-5 py-4">
                   <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium ${STATUS_STYLE[status].bg} ${STATUS_STYLE[status].text}`}>
                     <span className={`w-1.5 h-1.5 rounded-full ${STATUS_STYLE[status].dot}`} />
-                    {status}
+                    {status === 'active' ? 'Hoạt động' : status === 'pending' ? 'Chờ duyệt' : status === 'locked' ? 'Đã khóa' : 'Đã lưu trữ'}
                   </span>
                 </td>
                 <td className="px-5 py-4">
                   <div className="flex items-center gap-1">
-                    {status === 'deleted' ? <button disabled={busyId === o._id} onClick={() => restoreOrganization(o)} className="px-2.5 py-1.5 text-xs text-emerald-700 hover:bg-emerald-50 rounded-lg transition-colors font-medium">Restore</button> : <><button disabled={busyId === o._id} onClick={() => openEdit(o)} className="px-2.5 py-1.5 text-xs text-slate-600 hover:bg-slate-100 rounded-lg transition-colors font-medium">Edit</button><button disabled={busyId === o._id} onClick={() => toggleOrganization(o)} className="px-2.5 py-1.5 text-xs text-red-600 hover:bg-red-50 rounded-lg transition-colors font-medium">{status === 'locked' ? 'Unlock' : 'Lock'}</button><button disabled={busyId === o._id} onClick={() => removeOrganization(o)} className="px-2.5 py-1.5 text-xs text-red-600 hover:bg-red-50 rounded-lg transition-colors font-medium">Delete</button></>}
+                    <Button variant="secondary" size="sm" onClick={() => setAccountOrg(o)}>Tài khoản nhà tổ chức</Button>
+                    {status === 'deleted' ? <button disabled={busyId === o._id} onClick={() => restoreOrganization(o)} className="px-2.5 py-1.5 text-xs text-emerald-700 hover:bg-emerald-50 rounded-lg transition-colors font-medium">Khôi phục</button> : <><button disabled={busyId === o._id} onClick={() => openEdit(o)} className="px-2.5 py-1.5 text-xs text-slate-600 hover:bg-slate-100 rounded-lg transition-colors font-medium">Sửa</button><button disabled={busyId === o._id} onClick={() => toggleOrganization(o)} className="px-2.5 py-1.5 text-xs text-red-600 hover:bg-red-50 rounded-lg transition-colors font-medium">{status === 'pending' ? 'Duyệt tổ chức' : status === 'locked' ? 'Mở khóa' : 'Khóa'}</button><button disabled={busyId === o._id} onClick={() => removeOrganization(o)} className="px-2.5 py-1.5 text-xs text-red-600 hover:bg-red-50 rounded-lg transition-colors font-medium">Lưu trữ</button></>}
                   </div>
                 </td>
               </tr>
@@ -179,8 +176,8 @@ export function OrganizationsScreen() {
           </tbody>
         </table>
         <div className="flex items-center justify-between px-5 py-3 border-t border-slate-50 bg-slate-50/50 text-xs text-slate-400">
-          <span>* eventsCount hiện chưa được backend tính chính xác.</span>
-          <div className="flex items-center gap-2"><button disabled={page <= 1} onClick={() => setPage(p => p - 1)}>Previous</button><span>{page} / {pages}</span><button disabled={page >= pages} onClick={() => setPage(p => p + 1)}>Next</button></div>
+          <span>Số sự kiện lấy từ dữ liệu thực của tổ chức.</span>
+          <div className="flex items-center gap-2"><button disabled={page <= 1} onClick={() => setPage(p => p - 1)}>Trước</button><span>{page} / {pages}</span><button disabled={page >= pages} onClick={() => setPage(p => p + 1)}>Sau</button></div>
         </div>
       </div>
 
@@ -188,11 +185,14 @@ export function OrganizationsScreen() {
         <div className="space-y-4">
           <Input label="Tên tổ chức" value={name} onChange={setName} />
           {!editing && <Input label="Slug" value={slug} onChange={setSlug} placeholder="my-organization" />}
+          <Input label="Email liên hệ tổ chức (tùy chọn)" type="email" value={ownerEmail} onChange={setOwnerEmail} />
+          {!editing && <label className="block text-sm">Trạng thái<select aria-label="Trạng thái tổ chức mới" value={createStatus} onChange={e => setCreateStatus(e.target.value as 'active' | 'pending')} className="w-full min-h-12 border rounded-lg mt-2 px-3"><option value="pending">Chờ duyệt</option><option value="active">Đã duyệt, hoạt động</option></select></label>}
           <div className="flex gap-2"><Button variant="secondary" onClick={() => setShowForm(false)} className="flex-1">Hủy</Button><Button variant="primary" disabled={saving} onClick={saveOrganization} className="flex-1">{saving ? 'Đang lưu...' : 'Lưu'}</Button></div>
         </div>
       </Modal>
 
       {toast && <Toast message={toast.msg} type={toast.type} />}
+      <OrganizerAccountsModal organization={accountOrg} onClose={() => setAccountOrg(null)} />
     </div>
   )
 }

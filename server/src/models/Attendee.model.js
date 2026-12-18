@@ -20,6 +20,7 @@ const attendeeSchema = new mongoose.Schema({
   ticketTypeId: { type: mongoose.Schema.Types.ObjectId, ref: 'TicketType' },
   fullName: { type: String, required: true },
   email: { type: String, required: true },
+  emailVerifiedAt: Date,
   phone: String,
   qrCode: { type: String, unique: true, index: true },
   qrSecret: { type: String, select: false },
@@ -38,6 +39,8 @@ const attendeeSchema = new mongoose.Schema({
     default: 'registered',
     index: true
   },
+  cancelledAt: Date,
+  cancelledBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   checkIn: {
     isCheckedIn: { type: Boolean, default: false },
     checkInAt: Date,

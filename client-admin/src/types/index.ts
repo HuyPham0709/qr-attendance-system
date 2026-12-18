@@ -1,4 +1,4 @@
-export type Screen = 'login' | 'dashboard' | 'events' | 'attendees' | 'staff-audit' | 'organizations'
+export type Screen = 'login' | 'dashboard' | 'events' | 'attendees' | 'staff-audit' | 'organizations' | 'accounts'
 export type OrgStatus = 'Active' | 'Locked' | 'Pending'
 export type StatusBadgeType = 'Registered' | 'Checked-in' | 'Revoked' | 'Offline Pending' | 'No Show'
 export type EventStatus = 'Draft' | 'Published' | 'Ongoing'

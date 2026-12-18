@@ -31,11 +31,10 @@ async function withTransaction(callback) {
   }
 
   let session = null;
-  try {
-    session = await mongoose.startSession();
-  } catch (err) {
-    return await callback(null);
-  }
+  // Once a deployment advertises transactions, a session failure is an
+  // infrastructure error. Falling back to separate writes here can commit
+  // only part of a check-in without anyone noticing.
+  session = await mongoose.startSession();
 
   try {
     let result;

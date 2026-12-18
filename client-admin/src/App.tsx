@@ -14,6 +14,7 @@ const EventsScreen = React.lazy(() => import('./pages/EventsScreen').then(m => (
 const AttendeesScreen = React.lazy(() => import('./pages/AttendeesScreen').then(m => ({ default: m.AttendeesScreen })))
 const StaffAuditScreen = React.lazy(() => import('./pages/StaffAuditScreen').then(m => ({ default: m.StaffAuditScreen })))
 const OrganizationsScreen = React.lazy(() => import('./pages/OrganizationsScreen').then(m => ({ default: m.OrganizationsScreen })))
+const AccountsScreen = React.lazy(() => import('./pages/AccountsScreen').then(m => ({ default: m.AccountsScreen })))
 
 function ScreenLoadingFallback() {
   return (
@@ -43,7 +44,7 @@ export default function App() {
     restoreSessionApi()
       .then((restoredUser) => {
         if (cancelled) return
-        if (restoredUser) {
+        if (restoredUser && restoredUser.role !== 'scanner_staff') {
           setUser(restoredUser)
           setScreen(defaultScreenFor(restoredUser.role as AdminRole))
         }
@@ -85,9 +86,9 @@ export default function App() {
   }
 
   return (
-    <div className="flex h-screen bg-slate-50 overflow-hidden">
+    <div className="flex h-screen flex-col overflow-hidden bg-slate-50 md:flex-row">
       <Sidebar screen={safeScreen} onNavigate={handleNavigate} user={user} onLogout={handleLogout} />
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <TopBar user={user} theme={theme} onToggleTheme={toggleTheme} />
         <main className="flex-1 overflow-y-auto">
           <Suspense fallback={<ScreenLoadingFallback />}>
@@ -96,6 +97,7 @@ export default function App() {
             {safeScreen === 'attendees' && <AttendeesScreen user={user} />}
             {safeScreen === 'staff-audit' && <StaffAuditScreen user={user} />}
             {safeScreen === 'organizations' && <OrganizationsScreen />}
+            {safeScreen === 'accounts' && <AccountsScreen user={user} />}
           </Suspense>
         </main>
       </div>

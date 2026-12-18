@@ -1,11 +1,19 @@
 const mongoose = require('mongoose');
 const User = require('../models/User.model');
 const Event = require('../models/Event.model');
+const Organization = require('../models/Organization.model');
 const { ok, fail } = require('../utils/apiResponse');
 const bcrypt = require('bcryptjs');
 const { authenticate, authorize } = require('../middlewares/auth.middleware');
 const { validate } = require('../middlewares/validate.middleware');
 const { createUserSchema, updateUserSchema } = require('../validators/user.validator');
+
+async function assignedEventsBelongToOrganization(eventIds, organizationId) {
+  if (!Array.isArray(eventIds)) return false;
+  if (eventIds.length === 0) return true;
+  const valid = await Event.find({ _id: { $in: eventIds }, organizationId }).distinct('_id');
+  return valid.length === new Set(eventIds.map(String)).size;
+}
 
 async function listUsers(req, res, next) {
   try {
@@ -14,10 +22,13 @@ async function listUsers(req, res, next) {
     const skip = (page - 1) * limit;
     const { role, search } = req.query;
 
-    const filter = { isActive: { $ne: false } };
+    const filter = req.query.includeInactive === 'true' ? {} : { isActive: { $ne: false } };
 
     if (req.user.role === 'organizer') {
       filter.organizationId = req.user.organizationId;
+    } else if (req.query.organizationId) {
+      if (!mongoose.Types.ObjectId.isValid(req.query.organizationId)) return fail(res, 400, 'Tổ chức không hợp lệ', 'INVALID_ORGANIZATION');
+      filter.organizationId = req.query.organizationId;
     }
 
     if (role) {
@@ -25,9 +36,10 @@ async function listUsers(req, res, next) {
     }
 
     if (search) {
+      const safeSearch = String(search).trim().slice(0, 100).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       filter.$or = [
-        { name: { $regex: search, $options: 'i' } },
-        { email: { $regex: search, $options: 'i' } }
+        { name: { $regex: safeSearch, $options: 'i' } },
+        { email: { $regex: safeSearch, $options: 'i' } }
       ];
     }
 
@@ -86,10 +98,19 @@ async function createUser(req, res, next) {
 
     if (req.user.role === 'organizer') {
       payload.organizationId = req.user.organizationId;
-      if (payload.role === 'super_admin') {
-        return fail(res, 403, 'Organizer không thể tạo super_admin', 'FORBIDDEN');
+      if (payload.role !== 'scanner_staff') {
+        return fail(res, 403, 'Organizer chỉ được tạo tài khoản nhân viên soát vé.', 'FORBIDDEN');
+      }
+      if (!(await assignedEventsBelongToOrganization(payload.assignedEvents || [], req.user.organizationId))) {
+        return fail(res, 403, 'Không thể gán sự kiện ngoài tổ chức', 'FORBIDDEN');
       }
     }
+
+    if (payload.role !== 'super_admin' && (!payload.organizationId || !await Organization.exists({ _id: payload.organizationId, isActive: { $ne: false } }))) {
+      return fail(res, 400, 'Cần tổ chức hợp lệ cho tài khoản này.', 'INVALID_ORGANIZATION');
+    }
+    if (payload.role !== 'scanner_staff' && payload.assignedEvents?.length) return fail(res, 400, 'Chỉ nhân viên soát vé được phân công sự kiện.', 'INVALID_ROLE');
+    if (payload.assignedEvents?.length && !await assignedEventsBelongToOrganization(payload.assignedEvents, payload.organizationId)) return fail(res, 403, 'Sự kiện không thuộc tổ chức của tài khoản.', 'FORBIDDEN');
 
     const existing = await User.findOne({ email: payload.email });
     if (existing) {
@@ -128,6 +149,18 @@ async function updateUser(req, res, next) {
     if (req.user.role === 'organizer' && user.organizationId?.toString() !== req.user.organizationId?.toString()) {
       return fail(res, 403, 'Bạn không có quyền sửa user này', 'FORBIDDEN');
     }
+    if (req.user.role === 'organizer' && (user.role !== 'scanner_staff' || (req.body.role && req.body.role !== 'scanner_staff'))) {
+      return fail(res, 403, 'Organizer chỉ được quản lý nhân viên soát vé; quyền Organizer do Admin cấp.', 'FORBIDDEN');
+    }
+    if (String(user._id) === String(req.user.id) && (req.body.isActive === false || (req.body.role && req.body.role !== user.role))) return fail(res, 400, 'Không thể tự khóa hoặc đổi vai trò của mình.', 'CANNOT_CHANGE_SELF');
+    const targetRole = req.body.role || user.role;
+    if (targetRole !== 'super_admin' && (!user.organizationId || !await Organization.exists({ _id: user.organizationId }))) return fail(res, 400, 'Tài khoản thiếu tổ chức hợp lệ.', 'INVALID_ORGANIZATION');
+    if (req.body.assignedEvents && (targetRole !== 'scanner_staff' || !await assignedEventsBelongToOrganization(req.body.assignedEvents, user.organizationId))) return fail(res, 403, 'Phân công chỉ dành cho Staff và sự kiện trong tổ chức.', 'FORBIDDEN');
+    if (req.body.role && targetRole !== 'scanner_staff') req.body.assignedEvents = [];
+    if (req.user.role === 'organizer' && req.body.assignedEvents &&
+        !(await assignedEventsBelongToOrganization(req.body.assignedEvents, req.user.organizationId))) {
+      return fail(res, 403, 'Không thể gán sự kiện ngoài tổ chức', 'FORBIDDEN');
+    }
 
     if (req.body.password) {
       req.body.passwordHash = await bcrypt.hash(req.body.password, 10);
@@ -162,6 +195,9 @@ async function deleteUser(req, res, next) {
 
     if (req.user.role === 'organizer' && user.organizationId?.toString() !== req.user.organizationId?.toString()) {
       return fail(res, 403, 'Bạn không có quyền xóa user này', 'FORBIDDEN');
+    }
+    if (req.user.role === 'organizer' && user.role !== 'scanner_staff') {
+      return fail(res, 403, 'Organizer chỉ được vô hiệu hóa nhân viên soát vé.', 'FORBIDDEN');
     }
 
     await User.findByIdAndUpdate(id, { isActive: false });
@@ -199,15 +235,8 @@ async function assignEvents(req, res, next) {
     // gọi thẳng API thì 1 Organizer có thể gán scanner của mình vào event
     // của tổ chức KHÁC — kết hợp với ensureEventAccess() sẽ khiến scanner
     // đó có quyền check-in cho event ngoài tổ chức mình quản lý.
-    if (req.user.role === 'organizer' && Array.isArray(eventIds) && eventIds.length > 0) {
-      const validEventIds = await Event.find({
-        _id: { $in: eventIds },
-        organizationId: req.user.organizationId
-      }).distinct('_id');
-
-      if (validEventIds.length !== new Set(eventIds.map(String)).size) {
-        return fail(res, 403, 'Một hoặc nhiều sự kiện không thuộc tổ chức của bạn', 'FORBIDDEN');
-      }
+    if (!(await assignedEventsBelongToOrganization(eventIds, user.organizationId))) {
+      return fail(res, 403, 'Một hoặc nhiều sự kiện không thuộc tổ chức của bạn', 'FORBIDDEN');
     }
 
     user.assignedEvents = eventIds || [];

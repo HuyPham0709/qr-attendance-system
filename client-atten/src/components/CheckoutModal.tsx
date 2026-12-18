@@ -8,7 +8,7 @@ import type {
   FailedRegistration,
 } from "../types";
 import { formatPrice } from "../data/event";
-import { registerAttendee, ApiError } from "../lib/api";
+import { registerAttendee, requestRegistrationCode, ApiError } from "../lib/api";
 import {
   Check,
   X,
@@ -49,7 +49,7 @@ export default function CheckoutModal({
   onComplete,
   onClose,
 }: Props) {
-  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [processing, setProcessing] = useState(false);
   const [processingProgress, setProcessingProgress] = useState({ done: 0, total: 0 });
   const [agreed, setAgreed] = useState(false);
@@ -63,6 +63,8 @@ export default function CheckoutModal({
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [apiError, setApiError] = useState<string | null>(null);
+  const [challengeIds, setChallengeIds] = useState<string[]>([]);
+  const [verificationCodes, setVerificationCodes] = useState<string[]>([]);
 
   const selectedLines = ticketTypes
     .filter((t) => (tickets[t._id] || 0) > 0)
@@ -78,6 +80,9 @@ export default function CheckoutModal({
   const [contacts, setContacts] = useState<PersonContact[]>(() =>
     units.map(() => ({ fullName: "", email: "", phone: "" }))
   );
+  const peopleForVerification = isGroup
+    ? contacts.map((contact) => ({ email: contact.email }))
+    : [{ email: form.email }];
 
   if (contacts.length !== units.length) {
     setContacts(units.map((_, i) => contacts[i] || { fullName: "", email: "", phone: "" }));
@@ -97,7 +102,7 @@ export default function CheckoutModal({
   };
 
   const handleSafeClose = () => {
-    if (step === 3 && processing) return;
+    if (processing) return;
     if (step === 2 && hasDirtyData()) {
       const confirmed = window.confirm("Bạn đang có thông tin đăng ký chưa gửi. Bạn có chắc muốn đóng không?");
       if (!confirmed) return;
@@ -116,6 +121,10 @@ export default function CheckoutModal({
           e[`contact_${i}_email`] = "Email không đúng định dạng";
         }
       });
+      const emails = contacts.map((contact) => contact.email.trim().toLowerCase());
+      emails.forEach((email, index) => {
+        if (email && emails.indexOf(email) !== index) e[`contact_${index}_email`] = "Mỗi vé cần một email riêng";
+      });
     } else {
       if (!form.name.trim()) e.name = "Vui lòng nhập họ và tên";
       if (!form.email.trim() || !EMAIL_RE.test(form.email)) e.email = "Email không đúng định dạng";
@@ -132,7 +141,6 @@ export default function CheckoutModal({
       setErrors(e);
       return;
     }
-    setStep(3);
     setProcessing(true);
     setApiError(null);
 
@@ -142,22 +150,45 @@ export default function CheckoutModal({
 
     setProcessingProgress({ done: 0, total: people.length });
 
+    const issued: string[] = [];
+    try {
+      for (const person of people) {
+        const result = await requestRegistrationCode({
+          eventId, ticketTypeId: person.ticketTypeId,
+          fullName: person.fullName, email: person.email,
+          phone: person.phone || undefined,
+          customFields: { tshirtSize: form.tshirt, organization: form.org || undefined },
+        });
+        issued.push(result.challengeId);
+        setProcessingProgress((p) => ({ ...p, done: p.done + 1 }));
+      }
+      setChallengeIds(issued);
+      setVerificationCodes(people.map(() => ""));
+      setStep(3);
+    } catch (err) {
+      setApiError(err instanceof ApiError ? err.message : "Không thể gửi mã xác minh. Vui lòng thử lại sau.");
+    } finally {
+      setProcessing(false);
+    }
+  };
+
+  const handleVerify = async () => {
+    if (verificationCodes.some((code) => !/^[0-9]{6}$/.test(code))) {
+      setApiError("Nhập mã xác minh 6 chữ số đã gửi tới từng email.");
+      return;
+    }
+    setStep(4);
+    setProcessing(true);
+    setApiError(null);
+    const people = isGroup
+      ? contacts.map((c, i) => ({ ...units[i], ...c }))
+      : [{ ...units[0], fullName: form.name, email: form.email, phone: form.phone }];
+    setProcessingProgress({ done: 0, total: people.length });
     const succeeded: AttendeeInfo[] = [];
     const failed: FailedRegistration[] = [];
-
-    for (const person of people) {
+    for (const [index, person] of people.entries()) {
       try {
-        const result = await registerAttendee({
-          eventId,
-          ticketTypeId: person.ticketTypeId,
-          fullName: person.fullName,
-          email: person.email,
-          phone: person.phone || undefined,
-          customFields: {
-            tshirtSize: form.tshirt,
-            organization: form.org || undefined,
-          },
-        });
+        const result = await registerAttendee(challengeIds[index], verificationCodes[index]);
         succeeded.push({
           name: result.attendee.fullName,
           email: result.attendee.email,
@@ -185,7 +216,7 @@ export default function CheckoutModal({
     setProcessing(false);
 
     if (succeeded.length === 0) {
-      setStep(2);
+      setStep(3);
       setApiError(failed[0]?.message || "Đăng ký thất bại, vui lòng kiểm tra lại thông tin.");
       return;
     }
@@ -196,7 +227,7 @@ export default function CheckoutModal({
   const stepLabels = [
     { num: 1, title: "Xác nhận vé" },
     { num: 2, title: "Thông tin cá nhân" },
-    { num: 3, title: "Cấp phát vé" },
+    { num: 3, title: "Xác minh email" },
   ];
 
   return (
@@ -233,7 +264,7 @@ export default function CheckoutModal({
             </h2>
           </div>
 
-          {step < 3 && (
+          {step < 4 && (
             <button
               type="button"
               onClick={handleSafeClose}
@@ -246,7 +277,7 @@ export default function CheckoutModal({
         </div>
 
         {/* Stepper Navigation */}
-        {step < 3 && (
+        {step < 4 && (
           <div className="px-6 py-3 bg-[#F4F1E8]/70 border-b border-[#E2DDD0] shrink-0">
             <div className="flex items-center justify-between">
               {stepLabels.map((s, idx) => {
@@ -654,8 +685,25 @@ export default function CheckoutModal({
             </div>
           )}
 
-          {/* STEP 3: Processing */}
           {step === 3 && (
+            <div className="space-y-4">
+              <h3 className="font-bold text-[#14211D]">Xác minh email trước khi cấp vé</h3>
+              <p className="text-sm text-[#6B8A7D]">Mã gồm 6 chữ số, có hiệu lực 10 phút. Mỗi người nhập mã từ email của mình.</p>
+              {apiError && <p role="alert" className="text-sm text-[#B93820]">{apiError}</p>}
+              {peopleForVerification.map((person, index) => (
+                <div key={index}>
+                  <label htmlFor={`verify-code-${index}`} className="block text-sm font-medium text-[#14211D] mb-1">Mã gửi tới {person.email}</label>
+                  <input id={`verify-code-${index}`} inputMode="numeric" autoComplete="one-time-code" maxLength={6}
+                    value={verificationCodes[index] || ""}
+                    onChange={(event) => setVerificationCodes((previous) => previous.map((value, i) => i === index ? event.target.value.replace(/\D/g, "") : value))}
+                    className="w-full rounded-xl border border-[#E2DDD0] bg-[#FFFDF7] px-4 py-3 text-[#14211D] tracking-[0.35em] font-mono focus-visible:outline-2 focus-visible:outline-[#FF5A36]" />
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* STEP 4: Processing */}
+          {step === 4 && (
             <div className="py-12 flex flex-col items-center justify-center text-center space-y-5">
               <div className="relative w-20 h-20 flex items-center justify-center">
                 <CircleNotch size={64} className="animate-spin text-[#FF5A36]" weight="bold" />
@@ -692,7 +740,7 @@ export default function CheckoutModal({
         </div>
 
         {/* Footer Actions */}
-        {step < 3 && (
+        {step < 4 && (
           <div className="px-6 py-4 border-t border-[#E2DDD0] bg-[#FFFDF7] flex items-center gap-3 shrink-0">
             {step === 1 ? (
               <>
@@ -712,11 +760,12 @@ export default function CheckoutModal({
                   <ArrowRight size={16} weight="bold" />
                 </button>
               </>
-            ) : (
+            ) : step === 2 ? (
               <>
                 <button
                   type="button"
                   onClick={() => setStep(1)}
+                  disabled={processing}
                   className="flex-1 py-3 px-4 rounded-xl border border-[#E2DDD0] text-[#14211D] font-bold text-sm hover:bg-[#F4F1E8] transition-colors flex items-center justify-center gap-1.5 cursor-pointer min-h-[48px]"
                 >
                   <ArrowLeft size={16} weight="bold" />
@@ -725,11 +774,17 @@ export default function CheckoutModal({
                 <button
                   type="button"
                   onClick={handleConfirm}
+                  disabled={processing}
                   className="flex-[2] py-3 px-4 rounded-xl bg-[#FF5A36] hover:bg-[#e04a28] text-[#FFFDF7] font-bold text-sm transition-all active:scale-[0.98] shadow-md shadow-[#FF5A36]/20 flex items-center justify-center gap-2 cursor-pointer min-h-[48px]"
                 >
                   <Check size={18} weight="bold" />
-                  <span>Xác Nhận Đăng Ký Vé</span>
+                  <span>{processing ? 'Đang gửi mã xác minh...' : 'Gửi mã xác minh email'}</span>
                 </button>
+              </>
+            ) : (
+              <>
+                <button type="button" onClick={handleSafeClose} className="flex-1 py-3 rounded-xl border border-[#E2DDD0] text-[#14211D] min-h-[48px]">Đóng</button>
+                <button type="button" onClick={handleVerify} disabled={processing} className="flex-[2] py-3 rounded-xl bg-[#FF5A36] text-[#FFFDF7] font-bold min-h-[48px] disabled:opacity-50">Xác minh và nhận vé</button>
               </>
             )}
           </div>
