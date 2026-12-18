@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 600" width="1200" height="600">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#14211D" />
+      <stop offset="100%" stop-color="#1F362E" />
+    </linearGradient>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#2D4D41" stroke-width="1" stroke-opacity="0.4" />
+    </pattern>
+  </defs>
+  <rect width="1200" height="600" fill="url(#bg)" />
+  <rect width="1200" height="600" fill="url(#grid)" />
+  <circle cx="1050" cy="150" r="220" fill="#FF5A36" fill-opacity="0.12" />
+  <circle cx="950" cy="450" r="180" fill="#C7F36B" fill-opacity="0.08" />
+  
+  <rect x="80" y="80" width="140" height="32" rx="4" fill="#FF5A36" />
+  <text x="150" y="101" fill="#FFFDF7" font-family="Plus Jakarta Sans, sans-serif" font-size="13" font-weight="700" text-anchor="middle" letter-spacing="2">WORKSHOP</text>
+  
+  <text x="80" y="210" fill="#FFFDF7" font-family="Plus Jakarta Sans, sans-serif" font-size="52" font-weight="800" letter-spacing="-1">Đào Tạo Kỹ Năng Lập Trình</text>
+  <text x="80" y="270" fill="#C7F36B" font-family="Space Mono, monospace" font-size="22" font-weight="700" letter-spacing="1">REACT • NODE.JS • FULL-STACK ARCHITECTURE</text>
+  
+  <rect x="80" y="320" width="560" height="2" fill="#2D4D41" />
+  
+  <text x="80" y="370" fill="#F4F1E8" font-family="Plus Jakarta Sans, sans-serif" font-size="16" fill-opacity="0.8">Thực hành trực tiếp trên project thực tế — Kèm mentor 1-1 chuyên sâu</text>
+  
+  <rect x="80" y="440" width="220" height="48" rx="6" fill="#FFFDF7" />
+  <text x="190" y="470" fill="#14211D" font-family="Space Mono, monospace" font-size="14" font-weight="700" text-anchor="middle">VENUE SIGNAL // 2026</text>
+  
+  <g transform="translate(820, 200)">
+    <rect width="280" height="200" rx="12" fill="#1A2E26" stroke="#2D4D41" stroke-width="2" />
+    <circle cx="30" cy="30" r="6" fill="#FF5A36" />
+    <circle cx="50" cy="30" r="6" fill="#C7F36B" />
+    <circle cx="70" cy="30" r="6" fill="#6B8A7D" />
+    <rect x="30" y="60" width="160" height="10" rx="3" fill="#6B8A7D" fill-opacity="0.5" />
+    <rect x="30" y="85" width="220" height="10" rx="3" fill="#C7F36B" fill-opacity="0.8" />
+    <rect x="30" y="110" width="120" height="10" rx="3" fill="#FF5A36" fill-opacity="0.8" />
+    <rect x="30" y="135" width="180" height="10" rx="3" fill="#6B8A7D" fill-opacity="0.4" />
+  </g>
+</svg>

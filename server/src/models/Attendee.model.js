@@ -1,28 +1,61 @@
 const mongoose = require('mongoose');
+const crypto = require('crypto');
 const { generateQrSecret, generateQRToken } = require('../services/qrEngine.service');
+
+// Bảng chữ cái để sinh mã vé cho người đọc — bỏ các ký tự dễ nhầm khi đọc
+// bằng mắt/đọc miệng cho nhân viên hỗ trợ: 0/O, 1/I/L.
+const TICKET_CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+
+function generateTicketCode(length = 6) {
+  const bytes = crypto.randomBytes(length);
+  let code = '';
+  for (let i = 0; i < length; i++) {
+    code += TICKET_CODE_ALPHABET[bytes[i] % TICKET_CODE_ALPHABET.length];
+  }
+  return code;
+}
 
 const attendeeSchema = new mongoose.Schema({
   eventId: { type: mongoose.Schema.Types.ObjectId, ref: 'Event', required: true, index: true },
   ticketTypeId: { type: mongoose.Schema.Types.ObjectId, ref: 'TicketType' },
   fullName: { type: String, required: true },
   email: { type: String, required: true },
+  emailVerifiedAt: Date,
   phone: String,
   qrCode: { type: String, unique: true, index: true },
   qrSecret: { type: String, select: false },
   qrVersion: { type: Number, default: 1 },
+  // Mã NGƯỜI ĐỌC ĐƯỢC (vd "K7X9Q2") để hiển thị cho attendee/nhân viên hỗ
+  // trợ tham chiếu qua điện thoại — KHÔNG dùng để xác thực check-in (đó là
+  // vai trò của qrCode ký HMAC ở trên). Trước đây FE phải hiển thị thẳng
+  // Attendee._id (ObjectId 24 ký tự hex) làm "mã tham chiếu", rất khó đọc/
+  // khó gõ lại cho người dùng cuối — field này giải quyết đúng vấn đề đó.
+  // Duy nhất THEO TỪNG EVENT (không cần duy nhất toàn hệ thống) vì mục đích
+  // chỉ là tra cứu nhanh trong phạm vi 1 sự kiện.
+  ticketCode: { type: String, index: true },
   status: {
     type: String,
     enum: ['registered', 'checked_in', 'checked_out', 'cancelled', 'no_show'],
     default: 'registered',
     index: true
   },
+  cancelledAt: Date,
+  cancelledBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   checkIn: {
     isCheckedIn: { type: Boolean, default: false },
     checkInAt: Date,
     checkInBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     gate: String,
     method: { type: String, enum: ['qr_scan', 'manual', 'kiosk'] },
-    deviceInfo: String
+    deviceInfo: String,
+    // Mục 1.3 spec: "mọi thao tác manual check-in cần ghi log kèm lý do
+    // và hiển thị riêng cho Organizer review" (chống nhân viên soát vé
+    // check-in khống cho người quen). Field này thiếu ở bản trước —
+    // KHÔNG đặt required:true ở mức schema vì chỉ bắt buộc khi
+    // method === 'manual' (qr_scan/kiosk không cần); validate điều kiện
+    // này nên làm ở tầng orchestrator (checkin.controller.js, Sprint 3)
+    // hoặc custom validator riêng nếu muốn Mongoose tự chặn.
+    manualReason: String
   },
   version: { type: Number, default: 0 },
   customFields: mongoose.Schema.Types.Mixed
@@ -30,37 +63,10 @@ const attendeeSchema = new mongoose.Schema({
 
 attendeeSchema.index({ eventId: 1, email: 1 }, { unique: true });
 attendeeSchema.index({ eventId: 1, status: 1 });
+attendeeSchema.index({ eventId: 1, ticketCode: 1 }, { unique: true, sparse: true });
 
-// --- Sinh qrSecret + qrCode riêng cho từng attendee ngay khi tạo mới ---
-//
-// Vì sao đặt ở đây (model hook) thay vì trong controller tạo attendee:
-// bất kể attendee được tạo qua đường nào (form đăng ký đơn lẻ của Thành
-// viên A, import Excel hàng loạt, admin tạo tay, hay seed script), cơ chế
-// sinh QR luôn nhất quán và không thể bị quên ở 1 nhánh code nào đó.
-//
-// - qrSecret: random 32 bytes riêng cho từng attendee, không bao giờ trả
-//   về client (select: false), dùng làm lớp bảo mật thứ 2 khi ký HMAC.
-// - qrCode: token "gốc" (ttl=0, không hết hạn) sinh 1 lần lúc tạo, lưu lại
-//   để dùng làm nội dung QR mặc định cho các event KHÔNG bật rotating QR,
-//   và để đính kèm trong email xác nhận đăng ký (Thành viên A).
-//   Với event có bật rotating QR (settings.qrTokenTTLMinutes > 0), API
-//   GET /attendees/:id/qr sẽ tự sinh token mới mỗi lần gọi thay vì dùng
-//   field này — xem qr.controller.js.
-//
-// dùng pre('validate') chứ không phải pre('save') vì _id đã tồn tại ngay
-// khi document được khởi tạo (new Attendee()), nên validate-time là đủ
-// sớm và vẫn chạy trước khi các validator required khác của field kiểm tra.
-// LƯU Ý: mongoose bản đang dùng trong repo này (9.x) không còn hỗ trợ
-// kiểu middleware callback `function (next) { ...; next(); }` — hook giờ
-// chỉ chạy đúng khi khai báo KHÔNG có tham số next (sync, hoặc return
-// Promise/dùng async nếu cần await). Khai báo có next() như style mongoose
-// 6/7/8 cũ sẽ ném lỗi "next is not a function" vì kareem không còn truyền
-// next vào nữa. Toàn bộ logic bên dưới là sync (crypto thuần) nên không
-// cần async.
+// --- Sinh qrSecret + qrCode + ticketCode riêng cho từng attendee khi tạo mới ---
 attendeeSchema.pre('validate', function () {
-  // Nếu thiếu eventId (vd validate fail vì required), bỏ qua — để
-  // Mongoose tự báo lỗi "eventId is required" như bình thường, không
-  // che mất lỗi đó bằng 1 exception khác từ .toString() trên undefined.
   if (this.isNew && this.eventId) {
     if (!this.qrSecret) {
       this.qrSecret = generateQrSecret();
@@ -73,6 +79,9 @@ attendeeSchema.pre('validate', function () {
         version: this.qrVersion || 1,
         ttlMinutes: 0
       });
+    }
+    if (!this.ticketCode) {
+      this.ticketCode = generateTicketCode();
     }
   }
 });

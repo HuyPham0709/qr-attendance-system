@@ -1,47 +1,21 @@
-const z = require('zod');
+// server/src/validators/ticketType.validator.js
+//
+// Zod schema cho TicketType CRUD operations
 
-const ticketTypeSchema = z.object({
-  eventId: z.string().trim().min(1, 'eventId là bắt buộc'),
-  name: z.string().trim().min(1, 'Tên loại vé là bắt buộc').max(100),
-  quantityLimit: z.number().int().min(0, 'Số lượng không thể âm').optional().nullable(),
-  price: z.number().min(0, 'Giá không thể âm').default(0),
-  allowedSessions: z.array(z.string()).default([])
+const { z } = require('zod');
+
+const createTicketTypeSchema = z.object({
+  eventId: z.string()
+    .regex(/^[a-fA-F0-9]{24}$/, 'eventId phải là MongoDB ObjectId hợp lệ (24 ký tự hex)'),
+  name: z.string().trim().min(1, 'Tên loại vé không được để trống'),
+  quantityLimit: z.number().int().positive('Số lượng tối đa phải > 0').nullable().optional(),
+  price: z.number().refine(value => value === 0, 'Hiện chỉ hỗ trợ vé miễn phí; chưa tích hợp thanh toán').optional(),
+  description: z.string().trim().optional(),
+  perks: z.array(z.string().trim()).optional(),
+  allowedSessions: z.array(z.string()).optional()
 });
 
-const createTicketTypeSchema = ticketTypeSchema;
-const updateTicketTypeSchema = ticketTypeSchema.partial();
+// Update schema: mọi field optional trừ eventId (không cho sửa)
+const updateTicketTypeSchema = createTicketTypeSchema.omit({ eventId: true }).partial();
 
-function validateTicketTypeInput(payload = {}) {
-  const result = createTicketTypeSchema.safeParse(payload);
-
-  if (!result.success) {
-    const errors = result.error.issues.map((issue) => ({
-      path: issue.path,
-      message: issue.message
-    }));
-    return { valid: false, errors, data: null };
-  }
-
-  return { valid: true, errors: [], data: result.data };
-}
-
-function validateTicketTypeUpdate(payload = {}) {
-  const result = updateTicketTypeSchema.safeParse(payload);
-
-  if (!result.success) {
-    const errors = result.error.issues.map((issue) => ({
-      path: issue.path,
-      message: issue.message
-    }));
-    return { valid: false, errors, data: null };
-  }
-
-  return { valid: true, errors: [], data: result.data };
-}
-
-module.exports = {
-  createTicketTypeSchema,
-  updateTicketTypeSchema,
-  validateTicketTypeInput,
-  validateTicketTypeUpdate
-};
+module.exports = { createTicketTypeSchema, updateTicketTypeSchema };

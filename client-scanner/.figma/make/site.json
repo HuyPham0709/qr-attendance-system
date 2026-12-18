@@ -1,0 +1,10 @@
+{
+  "description": "Enables event gate staff to quickly scan attendee QR codes for fast, clear check-in with real-time feedback and manual override options in Vietnamese.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}
